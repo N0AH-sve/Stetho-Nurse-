@@ -17,6 +17,7 @@ from nurse.proof import Before
 from nurse.settings import TARGET_MARK, Action
 
 _INSPECT_SECONDS = 10.0  # apart from the delay of the action, which may be over
+_UNKNOWN = 404  # Docker does not know the command: its container may be gone
 _POLL_SECONDS = 2.0
 _COLOURS = re.compile(r"\x1b\[[0-9;]*m")
 # A call that Docker or the proxy refused before passing it on: nothing happened.
@@ -199,24 +200,27 @@ class Execution:
             return self._lost(exec_id)
         return self._judge(run, exec_id, output, deadline)
 
-    def _state(self, exec_id: str) -> ExecState | Failure:
+    def _state(self, exec_id: str) -> ExecState | DockerError:
         """How Docker says the command is, or why it does not say."""
         try:
             return self._docker.inspect_exec(exec_id, _INSPECT_SECONDS)
         except DockerError as error:
-            return error.failure
+            return error
 
     def _lost(self, exec_id: str) -> Outcome:
         """The answer was lost: the command may have run. Never `done`."""
         state = self._state(exec_id)
-        if isinstance(state, Failure) or state.running:
+        if isinstance(state, DockerError):
+            return _without_exit_code(state.failure)
+        if state.running:
             return _without_exit_code(state)
         return _unverified(state.exit_code)
 
     def _ended_state(self, exec_id: str, deadline: float) -> ExecState | Failure:
         """The output ended: Docker may need a moment to say that the command did too.
 
-        Once the command was seen running, a failed reading does not end the wait.
+        Once the command was seen running, a failed reading does not end the wait, unless
+        reading again is useless: the proxy refuses it, or Docker no longer knows the command.
         """
         running = False
         while True:
@@ -225,11 +229,11 @@ class Execution:
                 if not state.running:
                     return state
                 running = True
-            elif state is Failure.DENIED or not running:
-                return state
+            elif state.failure is Failure.DENIED or state.status == _UNKNOWN or not running:
+                return state.failure
             left = deadline - self._monotonic()
             if left <= 0:
-                return state
+                return state if isinstance(state, ExecState) else state.failure
             self._sleep(min(_POLL_SECONDS, left))
 
     def _judge(self, run: _Run, exec_id: str, output: Output, deadline: float) -> Outcome:
