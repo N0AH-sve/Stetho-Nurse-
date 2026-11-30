@@ -1,6 +1,6 @@
 """What the status page shows, prepared in Python: the template only presents it."""
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from math import ceil
@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 
 from stetho.anomalies import HIDDEN, AnomalyEntry, describe
 from stetho.durations import duration_text
-from stetho.exchange import Catalogue
+from stetho.exchange import REFUSAL_REASONS, Catalogue, Document
 from stetho.i18n import Translator
 from stetho.results import SensorResult, Status
 from stetho.web.report import View
@@ -58,6 +58,28 @@ class Button:
 
 
 @dataclass(frozen=True)
+class FromNurse:
+    """What was read of NURSE for one page."""
+
+    catalogue: Catalogue | None = None  # None: no action can be offered
+    log: Sequence[Document] | None = None  # None: it cannot be read
+
+
+_NOTHING_FROM_NURSE = FromNurse()
+
+
+@dataclass(frozen=True)
+class LogRow:
+    """One request of the log of NURSE, in words."""
+
+    moment: Moment | None
+    action: str
+    target: str
+    requester: str
+    result: str
+
+
+@dataclass(frozen=True)
 class Page:
     status: Status
     summary: str
@@ -66,6 +88,7 @@ class Page:
     sensors: tuple[SensorResult, ...]
     anomalies: tuple[AnomalyRow, ...]
     buttons: Mapping[str, tuple[Button, ...]]  # by sensor, or by sensor and item
+    log: tuple[LogRow, ...] | None  # None: the log cannot be read, which is not an empty one
 
 
 def _offers(sensors: tuple[SensorResult, ...]) -> Iterator[tuple[str, str, tuple[str, ...]]]:
@@ -158,12 +181,57 @@ def _anomaly(
     )
 
 
+def _logged_at(
+    value: object, now: datetime, translator: Translator, zone: ZoneInfo
+) -> Moment | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        return _moment(datetime.fromisoformat(value), now, translator, zone)
+    except OverflowError:  # a date at the very end of the calendar has no time zone to go to
+        return None
+
+
+def _result_words(result: Mapping[str, object], translator: Translator) -> str:
+    status = result["status"]
+    words = translator.text(f"page.action.outcome.{status}")
+    if status != "refused":
+        return words
+    reason = result["refusal_reason"]
+    known = reason if reason in REFUSAL_REASONS else "other"
+    return f"{words} {translator.text(f'page.action.reason.{known}')}"
+
+
+def _log(
+    nurse: FromNurse, translator: Translator, now: datetime, zone: ZoneInfo
+) -> tuple[LogRow, ...] | None:
+    """The log in the order of NURSE, the most recent first."""
+    if nurse.log is None:
+        return None
+    catalogue = nurse.catalogue
+    rows = []
+    for entry in nurse.log:
+        asked, result = entry["prescription"], entry["result"]
+        if asked is None:
+            action, target, requester = translator.text("page.log.unreadable_request"), "", ""
+        else:
+            code = asked["action"]
+            known = None if catalogue is None else catalogue.actions.get(code)
+            action = code
+            if known is not None:
+                action = known.labels.get(translator.language.value, known.labels["en"])
+            target, requester = asked["target"] or "", asked["requested_by"]
+        moment = _logged_at(result["finished_at"], now, translator, zone)
+        rows.append(LogRow(moment, action, target, requester, _result_words(result, translator)))
+    return tuple(rows)
+
+
 def build_page(
     current: View,
     now: datetime,
     translator: Translator,
     zone: ZoneInfo,
-    catalogue: Catalogue | None = None,
+    nurse: FromNurse = _NOTHING_FROM_NURSE,
 ) -> Page:
     checked = current.checked_at
     return Page(
@@ -173,5 +241,6 @@ def build_page(
         problems=_problems(current.sensors),
         sensors=current.sensors,
         anomalies=tuple(_anomaly(entry, now, translator, zone) for entry in current.anomalies),
-        buttons=_buttons(current.sensors, catalogue, translator.language.value, now),
+        buttons=_buttons(current.sensors, nurse.catalogue, translator.language.value, now),
+        log=_log(nurse, translator, now, zone),
     )

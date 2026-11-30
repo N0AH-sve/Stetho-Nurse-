@@ -37,6 +37,26 @@ _ANOMALIES = frozenset(item.value for item in AnomalyCode)
 # Half of a Unicode pair: JSON can hold one, an answer cannot be encoded with it.
 _SURROGATE = re.compile(r"[\ud800-\udfff]")
 STATUSES = ("queued", "done", "refused", "failed", "timeout", "unexpected", "unverified")
+# Why NURSE may refuse a request, as the page can say it; `other` is for any other code.
+REFUSAL_REASONS = (
+    "invalid_request",
+    "expired",
+    "duplicate",
+    "unknown_action",
+    "auto_disabled",
+    "busy",
+    "invalid_target",
+    "state_unreadable",
+    "target_not_found",
+    "not_relevant",
+    "too_soon",
+    "rate_limited",
+    "execution_disabled",
+    "docker_unreachable",
+    "docker_failed",
+    "proxy_denied",
+    "other",
+)
 _RESULT_FIELDS = frozenset(
     {
         "rx_id",

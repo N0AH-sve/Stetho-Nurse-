@@ -178,6 +178,18 @@ page:
       docker_failed: "Docker could not prepare the command."
       proxy_denied: "The Docker proxy refused the call: check it now."
       other: "The reason is not known to this page."
+  log:
+    title: "Last actions ({count})"
+    title_unknown: "Last actions"
+    unavailable: "The log of the actions is unavailable: this does not mean that there was none."
+    empty: "No action or refused request yet."
+    unreadable_request: "Unreadable request"
+    column:
+      date: "Date"
+      action: "Action"
+      target: "Target"
+      requester: "Asked by"
+      result: "Result"
   anomaly:
     module: "Module"
     source: "Source"

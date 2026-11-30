@@ -112,6 +112,38 @@
 </details>
 </section>
 {% endif %}
+
+<section>
+{% if page.log is none %}
+<h2>{{ t("page.log.title_unknown") }}</h2>
+<p>{{ t("page.log.unavailable") }}</p>
+{% else %}
+<details data-key="actions">
+<summary class="anomalies">{{ t("page.log.title", count=page.log | length) }}</summary>
+{% if page.log %}
+<div class="table-scroll" data-scroll="actions">
+<table>
+<thead><tr>
+{% for column in ("date", "action", "target", "requester", "result") %}
+<th scope="col">{{ t("page.log.column." ~ column) }}</th>
+{% endfor %}
+</tr></thead>
+<tbody>
+{% for row in page.log %}
+<tr>
+<td>{% if row.moment %}<time datetime="{{ row.moment.machine }}" title="{{ row.moment.exact }}">{{ row.moment.relative }}</time>{% endif %}</td>
+<td>{{ row.action }}</td><td>{{ row.target }}</td><td>{{ row.requester }}</td><td>{{ row.result }}</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+{% else %}
+<p>{{ t("page.log.empty") }}</p>
+{% endif %}
+</details>
+{% endif %}
+</section>
 </main>
 
 <dialog id="confirm" aria-labelledby="confirm-title" aria-describedby="confirm-description">

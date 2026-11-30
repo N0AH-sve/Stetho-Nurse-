@@ -39,6 +39,8 @@ td { min-width: 6rem; overflow-wrap: anywhere; }
 th button { all: unset; cursor: pointer; font-weight: 600; text-decoration: underline dotted; }
 th[aria-sort="ascending"] button::after { content: " \25B2"; }
 th[aria-sort="descending"] button::after { content: " \25BC"; }
+/* On a narrow screen the log scrolls sideways rather than cutting its words. */
+[data-scroll="actions"] table { min-width: 44rem; }
 summary { cursor: pointer; }
 .anomalies { font-weight: 600; margin-bottom: .5rem; }
 :focus-visible, th button:focus-visible { outline: 3px solid #1d4ed8; outline-offset: 2px; }

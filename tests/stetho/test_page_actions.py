@@ -11,6 +11,7 @@ import pytest
 from test_api import CONTRACT, NOW, Api, FakeSensor, config, result, run_probe
 
 from nurse import reception as nurse_reception
+from stetho import exchange
 from stetho.results import Item, Status
 from stetho.web import routes
 
@@ -295,7 +296,7 @@ def test_every_refusal_of_nurse_has_a_text() -> None:
     found = refusals_of_nurse()
 
     assert {"busy", "not_relevant", "state_unreadable", "docker_failed", "proxy_denied"} <= found
-    assert found == set(routes._REFUSAL_REASONS) - {"other"}
+    assert found == set(exchange.REFUSAL_REASONS) - {"other"}
 
 
 def test_the_script_sends_a_request_once_and_only_after_the_confirmation() -> None:
