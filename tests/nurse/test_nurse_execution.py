@@ -215,6 +215,8 @@ def test_a_proxy_that_refuses_a_later_reading_of_the_state_is_named() -> None:
     execution = Execution(docker, FakeProof(), clock.now, clock.monotonic, clock.sleep)
     outcome = execution.run(ACTIONS["PAUSE_JOB"], JOB, ())
     assert outcome == Outcome("unverified", anomaly="proxy_denied", verified=False)
+    assert docker.names().count("inspect") == 2  # the refusal ends the wait at once
+    assert clock.pauses == [2]
 
 
 class FailingLater(FakeDocker):
@@ -255,6 +257,23 @@ def test_readings_that_fail_until_the_delay_ends_leave_the_command_unverified(
     outcome = execution.run(ACTIONS["PAUSE_JOB"], JOB, ())
     assert outcome == Outcome("unverified", anomaly="action_unverified", verified=False)
     assert sum(clock.pauses) == ACTIONS["PAUSE_JOB"].timeout_seconds
+    assert not proof.readings
+
+
+def test_a_command_that_docker_no_longer_knows_ends_the_wait() -> None:
+    class Forgetting(FailingLater):
+        def inspect_exec(self, exec_id: str, seconds: float) -> ExecState:
+            try:
+                return super().inspect_exec(exec_id, seconds)
+            except DockerError:
+                raise DockerError(Failure.STATUS, 404) from None
+
+    docker, clock, proof = Forgetting(Failure.STATUS, 1000), Clock(), FakeProof()
+    execution = Execution(docker, proof, clock.now, clock.monotonic, clock.sleep)
+    outcome = execution.run(ACTIONS["PAUSE_JOB"], JOB, ())
+    assert outcome == Outcome("unverified", anomaly="action_unverified", verified=False)
+    assert docker.names().count("inspect") == 2
+    assert clock.pauses == [2]
     assert not proof.readings
 
 
