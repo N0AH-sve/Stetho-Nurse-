@@ -390,7 +390,8 @@ A command is judged in this order. The first line that applies wins.
 
 When the output has ended and Docker still says that the command runs, its state is read again
 every 2 s until its delay ends. Once the command was seen running, a reading that fails does not
-end this wait, except when the proxy refuses it. If the last reading still fails when the delay
+end this wait, except when the proxy refuses it or Docker answers 404: it no longer knows the
+command, whose container may be gone, and NURSE must not stay busy. If the last reading still fails when the delay
 ends, the result is `unverified`: whether the command runs is unknown. A first reading that
 fails ends the wait at once. The proof is read only once the command has ended. A restart of the container has no command: once
 Docker has restarted it, only the proof counts.
