@@ -2,8 +2,8 @@
 
 > Status: the settings, the catalogue and the reception of [requests](#requests) are
 > implemented, as well as the [checks in Hermes](#checks-in-hermes). The
-> [Docker client](#docker-client) and the [proofs of effect](#proofs-of-effect) are written but
-> not used yet. No command is run.
+> [Docker client](#docker-client), the [proofs of effect](#proofs-of-effect) and the
+> [execution](#execution) are written but not used yet. No command is run.
 
 ## Purpose
 
@@ -302,6 +302,50 @@ whether Hermes writes the delivery outcome after the status `completed`; an empt
 accepted, so a delivery could fail after the proof. The dates of Hermes and the clock of NURSE
 are taken to agree, which holds for containers of one server.
 
+## Execution
+
+`nurse/execution.py` runs one action through the [Docker client](#docker-client) and tells how it
+ended. It runs it once and never tries again. **Nothing uses it yet.** The checks of the request,
+the note taken for the [proof](#proofs-of-effect) and the record of the start come before it.
+
+A command is judged in this order. The first line that applies wins.
+
+| Case | Status | Anomaly |
+| --- | --- | --- |
+| Docker gives no exit code, or still runs the command | `timeout` if it runs, else `unverified` | `action_timeout` or `action_unverified` |
+| Exit code other than 0, or a verdict of failure | `failed` | `action_failed` |
+| The job was only handed over to the scheduler | `unverified`, without waiting for the proof | `action_unverified` |
+| The expected success line is missing, even if the effect is there | `unexpected` | `action_unexpected_output` |
+| No proof within `verify_timeout_seconds`, read every 2 s | `unverified` | `action_unverified` |
+| The effect is there | `done` | None |
+
+The proof is read only once the command has ended. A restart of the container has no command: once
+Docker has restarted it, only the proof counts.
+
+**Verdicts.** The lines are in the code, by `verify`, and rest on the
+[source code of Hermes](../hermes/commands.md). Only the **last** non-empty line of the standard
+output counts, since a job name could hold a line that looks like a verdict; colours are ignored.
+`gateway restart` writes no verdict: only the exit code and the proof count.
+
+**What is kept.** `output_excerpt` is a known verdict, rebuilt by NURSE, or nothing. The line of a
+pause holds the name of the job: the name is left out. No other text of a command is kept, error
+lines included.
+
+| What Docker did | Result |
+| --- | --- |
+| The proxy refused a call before the action ran | `refused`, `proxy_denied`, with the anomaly of the same name |
+| Docker could not be reached, so nothing was sent | `refused`, `docker_unreachable` |
+| The command could not be prepared, for another reason | `refused`, `docker_failed`: preparing runs nothing |
+| The delay ended after the command or the restart was sent | `timeout`: it may go on |
+| The answer was lost or cannot be understood | Never `done`: `timeout` if the command still runs, else `unverified` |
+
+`timeout_seconds` covers the preparation and the run of a command; reading its state has 10 s
+apart. When the preparation takes the whole delay, nothing is sent and the result is
+`docker_unreachable`.
+
+**Limits.** Tried against a fake Docker only. The verdicts were not captured from a real command:
+an extra line written after a verdict, even a harmless warning, gives `unexpected`.
+
 ## Decided, not implemented yet
 
 Decided on 2026-11-27.
@@ -316,13 +360,11 @@ Decided on 2026-11-27.
   queue. **Limit:** a long rerun also blocks an urgent restart.
 - **Catalogue.** The five actions, without `gateway start`. A restart without effect is
   `unverified`.
-- **Rerun proof after the command.** The proof of a rerun is read only once the command has
-  ended, so that its delivery outcome is more likely written. This does not cover a command
-  still running after its delay, nor one that only hands the job to the gateway.
+- **A refusal after the start.** A result `refused` by Docker belongs to an action recorded as
+  started: it counts in the hourly limits and in the 120 s between two restarts. Decided on
+  2026-11-30.
 - **Long rerun.** Waited for 30 minutes at most, then `timeout`, never retried: the command may
   go on, since Docker offers no call to stop it.
-- **Command output.** Only known verdict lines are kept, never free text, since a command can
-  print a job name that comes from a prompt. The expected lines are in the code, by `verify`.
 - **Total cap.** 7 actions per hour by default.
 - **Docker proxy.** `wollomatic/socket-proxy` with a pinned image. Reading the description of
   the container is not allowed unless it proves necessary. **Remaining risk:** path rules cannot
