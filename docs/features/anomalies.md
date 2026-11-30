@@ -26,11 +26,11 @@ are implemented. The effects on actions are not.**
 | `implausible_value` | An impossible value, such as a date more than 5 minutes in the future or a negative count | Value shown struck out and not used by the rules | Check the clock and the source |
 | `sensor_error` | Internal error of a sensor | Sensor `unknown`; the others continue | Report it with the error type and place |
 | `sensor_timeout` | A sensor is too slow | Stopped; `unknown` for this reading | If it lasts, check the size of the sources and the timeout |
-| `action_failed` | A NURSE command ends with an unexpected exit code | Result `failed`, never retried automatically, alert | Read the result of the action |
-| `action_timeout` | A command exceeds its timeout | Result `timeout`, alert | Check whether it is still running before trying again |
+| `action_failed` | A NURSE command ends with an exit code other than 0, or Hermes says that it failed | Result `failed`, never retried automatically, alert | Read the result of the action |
+| `action_timeout` | The delay of a command or a restart ends, or a command whose answer was lost still runs | Result `timeout`, alert | Check whether it is still running before trying again |
 | `action_unexpected_output` | Good exit code, but unexpected output | Result `unexpected`, alert | Read the result of the action |
-| `action_unverified` | The command succeeded, but its effect is not visible | Result `unverified`, alert, automatic actions suspended for 1 hour | Check the state in Hermes by hand |
-| `proxy_denied` | The Docker proxy refuses a call from NURSE | Result `refused`, `critical`, alert at once | Check now: the configuration is wrong or an unlisted call was tried |
+| `action_unverified` | The effect is not visible, or the outcome is unknown, or the job was only handed over | Result `unverified`, alert, automatic actions suspended for 1 hour after any `unverified` result, whatever its anomaly | Check the state in Hermes by hand |
+| `proxy_denied` | The Docker proxy refuses a call from NURSE | Result `refused`, or `unverified` when the command was already sent; `critical`, alert at once | Check now: the configuration is wrong or an unlisted call was tried |
 
 ## Reading retries
 
