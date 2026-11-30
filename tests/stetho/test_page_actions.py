@@ -234,9 +234,18 @@ def test_every_text_the_script_asks_for_is_on_the_page(tmp_path: Path, language:
 
 
 def strings(node: ast.expr | None) -> set[str]:
-    """The texts that an expression may give: itself, or either side of a condition."""
+    """The texts that an expression may give: itself, a side of a condition or of `or`, or what
+    a `get` finds or falls back to."""
     if isinstance(node, ast.IfExp):
         return strings(node.body) | strings(node.orelse)
+    if isinstance(node, ast.BoolOp):
+        return set().union(*(strings(value) for value in node.values))
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+        if node.func.attr != "get":
+            return set()
+        table = node.func.value
+        values = table.values if isinstance(table, ast.Dict) else []
+        return set().union(*(strings(value) for value in [*values, *node.args[1:]]))
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
         return {node.value} if re.fullmatch(r"[a-z]+(_[a-z]+)*", node.value) else set()
     return set()
@@ -267,10 +276,8 @@ def refusals_of_nurse() -> set[str]:
             found |= strings(statement.value)
     for node in ast.walk(ast.parse((folder / "execution.py").read_text("utf-8"))):
         if isinstance(node, ast.Call) and ast.unparse(node.func) == "_refused":
-            for argument in ast.walk(node):
-                if isinstance(argument, ast.Call) and ast.unparse(argument.func).endswith(".get"):
-                    found |= strings(argument.args[-1])
-            found |= strings(node.args[0])
+            for argument in node.args:
+                found |= strings(argument)
         if isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == "_NOTHING_RAN":
             assert isinstance(node.value, ast.Dict)
             for value in node.value.values:
@@ -286,6 +293,10 @@ def refusals_of_nurse() -> set[str]:
         'reason = "locked"',
         'reason: str = "new_reason"',
         'reason = None if x else "new_reason"',
+        'reason = refused or "new_reason"',
+        'def f():\n    return check() or "new_reason"',
+        'reason = {1: "new_reason"}.get(x)',
+        'reason = table.get(x, "new_reason")',
     ],
 )
 def test_the_reading_of_the_reasons_misses_no_usual_form(source: str) -> None:

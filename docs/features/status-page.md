@@ -83,15 +83,17 @@ last actions and refused requests, 100 at most, in the order of NURSE, the most 
 | Action | The label in the [summary of NURSE](actions.md#catalogue-summary), or the code when it gives none, for example while actions are disabled. "Unreadable request" when NURSE could not read one |
 | Target | Its identifier, or nothing |
 | Asked by | The [requester](api.md#who-asks) |
-| Result | The result in words, with the reason of a refusal. The output of a command is not shown |
+| Result | The result in words, with the reason of a refusal, **told in the past**: these texts are not those of a request being followed, which speak of the present. The output of a command is not shown |
 
 - **Never empty by mistake.** A log that is missing, unreadable or not exactly as in the contract
   is said **unavailable**, and that this does not mean there was no action. One wrong entry hides
   the whole log. A readable empty log says that there is none yet.
 - A refresh keeps the section open and its horizontal position. On a narrow screen the table
-  scrolls sideways.
-- **Limits.** The page cannot tell an old log: while the state of NURSE is unusable, NURSE does
-  not update it. A running action is not listed before it ends. After a failed refresh, the log
+  scrolls sideways. The keyboard can reach the table to scroll it, and keeps its focus there
+  across a refresh.
+- **Limits.** The page cannot tell an old log, which may even say that there is no action yet:
+  NURSE stopped, its state unusable, or its log file alone impossible to write all leave the
+  last one, even once a newer result is written. A running action is not listed before it ends. After a failed refresh, the log
   keeps its words, under the warning. A date that cannot be shown is left blank.
 
 ## Rendering and refresh

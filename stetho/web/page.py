@@ -194,12 +194,13 @@ def _logged_at(
 
 def _result_words(result: Mapping[str, object], translator: Translator) -> str:
     status = result["status"]
-    words = translator.text(f"page.action.outcome.{status}")
+    # Texts of their own: those of a request being followed speak of the present.
+    words = translator.text(f"page.log.outcome.{status}")
     if status != "refused":
         return words
     reason = result["refusal_reason"]
     known = reason if reason in REFUSAL_REASONS else "other"
-    return f"{words} {translator.text(f'page.action.reason.{known}')}"
+    return f"{words} {translator.text(f'page.log.reason.{known}')}"
 
 
 def _log(

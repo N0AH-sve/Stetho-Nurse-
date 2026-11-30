@@ -1,6 +1,7 @@
 """The log of the actions on the status page."""
 
 import json
+import os
 import re
 from pathlib import Path
 from typing import Any
@@ -101,7 +102,7 @@ def test_each_request_is_a_row_in_words(page: Page) -> None:
 
     assert page.rows() == [
         ["1 h ago", "Restart the gateway", "", "equipe", "Done."],
-        ["1 h ago", "RERUN_JOB", "111111111111", "equipe", "Refused. Another action is running."],
+        ["1 h ago", "RERUN_JOB", "111111111111", "equipe", "Refused. Another action was running."],
     ]
     html = page.html()
     assert "Last actions (2)</summary>" in html
@@ -136,7 +137,7 @@ def test_the_log_is_in_the_language_or_the_label_in_english(
 def test_every_status_has_words(page: Page, status: str) -> None:
     page.log(entry(status=status))
 
-    words = load_translator(Language.EN).text(f"page.action.outcome.{status}")
+    words = load_translator(Language.EN).text(f"page.log.outcome.{status}")
     assert page.rows()[0][4].replace("&#39;", "'") == words
 
 
@@ -151,7 +152,7 @@ def test_a_request_that_nurse_could_not_read_has_a_row(page: Page) -> None:
     page.log(entry(unreadable=True, status="refused", refusal_reason="invalid_request"))
 
     assert page.rows() == [
-        ["1 h ago", "Unreadable request", "", "", "Refused. The request is not valid."]
+        ["1 h ago", "Unreadable request", "", "", "Refused. The request was not valid."]
     ]
 
 
@@ -215,3 +216,49 @@ def test_a_refresh_keeps_the_log_open_and_its_position(page: Page) -> None:
     # The script keeps what has these two marks inside the content it replaces.
     assert '<details data-key="actions">' in content
     assert 'data-scroll="actions"' in content
+
+
+# What belongs to a request being followed, not to the history.
+_PRESENT = {
+    Language.EN: ("check", "now", "is running", "may still"),
+    Language.FR: ("vérifiez", "tout de suite", "est en cours", "peut-être encore"),
+    Language.ES: ("comprueba", "compruébalo", "ahora", "puede que siga"),
+}
+
+
+@pytest.mark.parametrize("language", list(Language))
+def test_the_history_never_speaks_of_the_present(language: Language) -> None:
+    translator = load_translator(language)
+    keys = [f"page.log.outcome.{status}" for status in exchange.STATUSES]
+    keys += [f"page.log.reason.{reason}" for reason in exchange.REFUSAL_REASONS]
+
+    for key in keys:
+        words = translator.text(key).lower()
+        assert not [part for part in _PRESENT[language] if re.search(rf"\b{part}\b", words)], key
+
+
+def test_the_keyboard_can_reach_the_table_and_keeps_its_place(page: Page) -> None:
+    page.log(entry())
+    script = (Path(routes.__file__).parent / "static" / "page.js").read_text("utf-8")
+
+    assert 'data-scroll="actions" tabindex="0" role="region" aria-label="Last actions"' in (
+        page.html()
+    )
+    assert "if (element?.dataset?.scroll) return" in script
+
+
+@pytest.mark.parametrize("kind", ["folder", "pipe"])
+def test_reading_what_is_not_a_file_leaves_nothing_open(tmp_path: Path, kind: str) -> None:
+    path = tmp_path / "_log.json"
+    if kind == "folder":
+        path.mkdir()
+    else:
+        os.mkfifo(path)
+    descriptors = Path("/proc/self/fd")
+    before = len(list(descriptors.iterdir()))
+
+    for _ in range(20):
+        with pytest.raises(exchange.UnreadableError):
+            exchange.read_log(tmp_path)
+
+    assert len(list(descriptors.iterdir())) == before

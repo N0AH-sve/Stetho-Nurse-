@@ -121,7 +121,7 @@
 <details data-key="actions">
 <summary class="anomalies">{{ t("page.log.title", count=page.log | length) }}</summary>
 {% if page.log %}
-<div class="table-scroll" data-scroll="actions">
+<div class="table-scroll" data-scroll="actions" tabindex="0" role="region" aria-label="{{ t('page.log.title_unknown') }}">
 <table>
 <thead><tr>
 {% for column in ("date", "action", "target", "requester", "result") %}
