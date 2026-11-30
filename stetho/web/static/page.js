@@ -10,6 +10,7 @@ const TAKEN_MS = 3000; // NURSE reads the requests every second
 const SLOWEST_MS = 30000; // between two readings of a result that keep failing
 // A second click of the gesture that opened the dialog must not confirm it.
 const ARM_MS = 600;
+const RESULTS = ["queued", "done", "refused", "failed", "timeout", "unexpected", "unverified"];
 // The only answers that prove that nothing was written for NURSE: the errors of STETHO.
 const NOT_SENT = {
   400: ["invalid_request", "invalid_host"],
@@ -21,7 +22,7 @@ const NOT_SENT = {
   503: ["actions_unavailable"],
 };
 let asked = null; // the button whose action waits for a confirmation
-let opened = { key: null, at: 0 }; // the button that opened the dialog, and when
+let openedBy = { key: null, at: 0 }; // the button that opened the dialog, and when
 let sending = false;
 let sort = { column: "status", descending: false };
 let refreshing = false;
@@ -72,6 +73,7 @@ function show(fresh) {
     ]),
   );
   const focused = focusedControl();
+  const action = document.activeElement?.dataset?.focus;
   const content = document.importNode(fresh, true);
   content.querySelectorAll("details").forEach((element) => {
     element.open = opened.has(element.dataset.key);
@@ -84,7 +86,20 @@ function show(fresh) {
   });
   // Without scrolling: the reader may be far from the focused control.
   if (focused) content.querySelector(focused)?.focus({ preventScroll: true });
+  if (action) keepFocus(action);
   checkAsked();
+}
+
+// The focus stays on the button while it can take it, else goes to the line of its request.
+function keepFocus(key) {
+  const button = buttonOf(key);
+  if (button && !button.disabled && !button.closest("[data-actions]").hidden) {
+    button.focus({ preventScroll: true });
+    return;
+  }
+  document
+    .querySelector(`#requests li[data-for="${CSS.escape(key)}"]`)
+    ?.focus({ preventScroll: true });
 }
 
 function text(name) {
@@ -103,10 +118,12 @@ function setOutdated(outdated) {
     element.textContent = text("unknown-status");
   });
   // No action may rest on old data.
+  const action = document.activeElement?.dataset?.focus;
   content.querySelectorAll("[data-actions]").forEach((element) => {
     element.hidden = true;
   });
   checkAsked();
+  if (action) keepFocus(action);
 }
 
 function buttonOf(key) {
@@ -180,7 +197,7 @@ function confirmAction(button) {
     label: button.dataset.label,
     subject: button.dataset.subject,
   };
-  opened = { key: asked.key, at: performance.now() };
+  openedBy = { key: asked.key, at: performance.now() };
   dialog.querySelector("#confirm-title").textContent = asked.label;
   dialog.querySelector("[data-confirm-subject]").textContent = asked.subject;
   dialog.querySelector("[data-confirm-restart]").hidden = !button.hasAttribute("data-restart");
@@ -190,12 +207,15 @@ function confirmAction(button) {
 function newLine(request) {
   const section = document.getElementById("requests");
   const line = document.createElement("li");
+  line.dataset.for = request.key;
+  line.tabIndex = -1;
   const name = document.createElement("strong");
   name.textContent = `${request.label} (${request.subject})`;
   const message = document.createElement("span");
   line.append(name, " ", message);
+  section.querySelector("h2").hidden = false;
+  section.classList.remove("empty");
   section.querySelector("ul").prepend(line);
-  section.hidden = false;
   // The button may be far down: only a new line moves the page, and only if it is out of sight.
   line.scrollIntoView({ block: "nearest" });
   return message;
@@ -273,6 +293,8 @@ function follow(identifier, message, delay) {
       }
       if (!response.ok) throw new Error("refused");
       const result = await response.json();
+      // An answer of something else, such as a sign-in page of a proxy: read again.
+      if (!RESULTS.includes(result.status)) throw new Error("not a result");
       say(message, describeResult(result));
       if (result.status !== "queued") {
         refresh();
@@ -341,7 +363,7 @@ document.addEventListener("click", (event) => {
     document.getElementById("confirm").close();
   }
   // `detail` counts the clicks of one gesture; the delay covers what does not count them.
-  const confirmed = event.detail <= 1 && performance.now() - opened.at >= ARM_MS;
+  const confirmed = event.detail <= 1 && performance.now() - openedBy.at >= ARM_MS;
   if (event.target.closest("#confirm [data-run]") && confirmed) runAsked();
   const button = event.target.closest("button[data-sort]");
   if (!button) return;
@@ -354,7 +376,7 @@ const dialog = document.getElementById("confirm");
 dialog.addEventListener("close", () => {
   if (!dialog.open) asked = null;
   // A refresh may have replaced the button that had the focus.
-  if (opened.key !== null) buttonOf(opened.key)?.focus({ preventScroll: true });
+  if (openedBy.key !== null) keepFocus(openedBy.key);
 });
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) refresh();

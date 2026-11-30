@@ -4,6 +4,7 @@ NURSE is another program, never imported: a test checks that both agree on the f
 read is checked in full, so that nothing outside the API contract is ever served.
 """
 
+import contextlib
 import json
 import os
 import re
@@ -183,8 +184,11 @@ def write_prescription(folder: Path, prescription: Mapping[str, object]) -> None
             os.fsync(stream.fileno())
         # Nothing may fail after this: NURSE may run the request as soon as it is there.
         temporary.replace(folder / name)
-    finally:
-        temporary.unlink(missing_ok=True)
+    except BaseException:
+        # Only when the request did not get its name. The first error is the one to report.
+        with contextlib.suppress(OSError):
+            temporary.unlink(missing_ok=True)
+        raise
 
 
 def _is_excerpt(value: object) -> bool:

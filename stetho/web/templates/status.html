@@ -20,9 +20,9 @@
 </div>
 {% endif %}
 {% endmacro %}
-<section id="requests" aria-live="polite" hidden>
-<h2>{{ t("page.action.requests") }}</h2>
-<ul></ul>
+<section id="requests" class="empty">
+<h2 hidden>{{ t("page.action.requests") }}</h2>
+<ul aria-live="polite"></ul>
 </section>
 <main id="content" data-stetho-page>
 <header class="banner status-{{ page.status }}">

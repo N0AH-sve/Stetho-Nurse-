@@ -232,35 +232,63 @@ def test_every_text_the_script_asks_for_is_on_the_page(tmp_path: Path, language:
         assert name in given
 
 
-def strings(node: ast.AST) -> set[str]:
-    return {
-        item.value
-        for item in ast.walk(node)
-        if isinstance(item, ast.Constant)
-        and isinstance(item.value, str)
-        and re.fullmatch(r"[a-z]+(_[a-z]+)+|busy|expired|duplicate", item.value)
-    }
+def strings(node: ast.expr | None) -> set[str]:
+    """The texts that an expression may give: itself, or either side of a condition."""
+    if isinstance(node, ast.IfExp):
+        return strings(node.body) | strings(node.orelse)
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return {node.value} if re.fullmatch(r"[a-z]+(_[a-z]+)*", node.value) else set()
+    return set()
+
+
+def reasons_of(source: str) -> set[str]:
+    """The reasons that a module gives: what it returns, or names `reason`."""
+    found: set[str] = set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Return):
+            found |= strings(node.value)
+        if isinstance(node, ast.Assign) and [ast.unparse(t) for t in node.targets] == ["reason"]:
+            found |= strings(node.value)
+        if isinstance(node, ast.AnnAssign) and ast.unparse(node.target) == "reason":
+            found |= strings(node.value)
+    return found
 
 
 def refusals_of_nurse() -> set[str]:
     """Read in the code of NURSE, so that a new reason cannot be forgotten."""
     folder = Path(nurse_reception.__file__).parent
-    found: set[str] = set()
-    for node in ast.walk(ast.parse((folder / "reception.py").read_text("utf-8"))):
-        if isinstance(node, ast.Return) and isinstance(node.value, ast.Constant):
-            found |= strings(node.value)
-        if isinstance(node, ast.Assign) and [ast.unparse(t) for t in node.targets] == ["reason"]:
-            found |= strings(node.value)
+    found = reasons_of((folder / "reception.py").read_text("utf-8"))
+    hermes = (folder / "hermes.py").read_text("utf-8")
+    found |= reasons_of(hermes)
     # The reasons of Hermes are constants of the module.
-    for node in ast.parse((folder / "hermes.py").read_text("utf-8")).body:
-        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant):
-            found |= strings(node.value)
+    for statement in ast.parse(hermes).body:
+        if isinstance(statement, ast.Assign):
+            found |= strings(statement.value)
     for node in ast.walk(ast.parse((folder / "execution.py").read_text("utf-8"))):
         if isinstance(node, ast.Call) and ast.unparse(node.func) == "_refused":
-            found |= strings(node)
+            for argument in ast.walk(node):
+                if isinstance(argument, ast.Call) and ast.unparse(argument.func).endswith(".get"):
+                    found |= strings(argument.args[-1])
+            found |= strings(node.args[0])
         if isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == "_NOTHING_RAN":
-            found |= strings(node.value)
+            assert isinstance(node.value, ast.Dict)
+            for value in node.value.values:
+                found |= strings(value)
     return found
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        'def f():\n    return "locked"',
+        'def f():\n    return "new_reason" if x else None',
+        'reason = "locked"',
+        'reason: str = "new_reason"',
+        'reason = None if x else "new_reason"',
+    ],
+)
+def test_the_reading_of_the_reasons_misses_no_usual_form(source: str) -> None:
+    assert reasons_of(source) & {"locked", "new_reason"}
 
 
 def test_every_refusal_of_nurse_has_a_text() -> None:
@@ -278,7 +306,7 @@ def test_the_script_sends_a_request_once_and_only_after_the_confirmation() -> No
     assert script.count("send(request)") == 2
     # Checked again just before the sending, and never on the second click of one gesture.
     assert "if (!stillOffered(request)) {" in script
-    assert "event.detail <= 1 && performance.now() - opened.at >= ARM_MS" in script
+    assert "event.detail <= 1 && performance.now() - openedBy.at >= ARM_MS" in script
     assert "confirm(" not in script  # never a dialog of the browser
 
 
@@ -292,12 +320,38 @@ def test_only_a_new_line_moves_the_page() -> None:
 def test_not_sent_is_said_only_for_the_errors_of_stetho_that_write_nothing() -> None:
     script = (STATIC / "page.js").read_text(encoding="utf-8")
     table = script.split("const NOT_SENT = {")[1].split("};")[0]
-    named = set(re.findall(r'"([a-z_]+)"', table))
-    codes = set(CONTRACT["components"]["schemas"]["Error"]["properties"]["code"]["enum"])
+    pairs = {
+        int(status): set(re.findall(r'"([a-z_]+)"', codes))
+        for status, codes in re.findall(r"([0-9]{3}): \[([^\]]*)\]", table)
+    }
 
-    # `internal_error` leaves a doubt; `not_found` cannot answer a submission.
-    assert named == codes - {"internal_error", "not_found"}
-    assert "504" not in table
+    # Each known code with its status: `internal_error` leaves a doubt.
+    assert pairs == {
+        400: {"invalid_request", "invalid_host"},
+        401: {"unauthorized"},
+        403: {"cross_site", "csrf_invalid", "requester_unknown"},
+        405: {"method_not_allowed"},
+        413: {"payload_too_large"},
+        415: {"unsupported_media_type"},
+        503: {"actions_unavailable"},
+    }
+    codes = set(CONTRACT["components"]["schemas"]["Error"]["properties"]["code"]["enum"])
+    assert set().union(*pairs.values()) == codes - {"internal_error", "not_found"}
+
+
+def test_the_script_knows_the_results_of_the_contract() -> None:
+    script = (STATIC / "page.js").read_text(encoding="utf-8")
+    listed = re.findall(r'"([a-z]+)"', script.split("const RESULTS = [")[1].split("];")[0])
+
+    assert (
+        listed
+        == CONTRACT["components"]["schemas"]["PrescriptionResult"]["properties"]["status"]["enum"]
+    )
+
+
+def test_the_region_that_announces_the_requests_is_there_before_them(page: Page) -> None:
+    assert '<section id="requests" class="empty">' in page.html()
+    assert '<ul aria-live="polite"></ul>' in page.html()
 
 
 def test_the_warning_of_the_dialog_is_part_of_its_description(page: Page) -> None:

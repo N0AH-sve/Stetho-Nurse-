@@ -51,11 +51,14 @@ The page is at the root address of STETHO.
   30 s apart, the page cannot know that Hermes changed.
 - **No confirmation by accident.** The second click of a double click, and any click during the
   first 0.6 s of the dialog, do not confirm.
-- **Focus.** When the dialog closes, the focus returns to its button, even after a refresh.
+- **Focus.** When the dialog closes, or a refresh replaces, disables or hides a button that has
+  the focus, the focus stays on that button if it can take it, and else goes to the line of its
+  request. **Limit:** without a line, such as for a button that someone else's restart disables,
+  it goes to the page.
 - **Requests.** At the top of the page, one line for each request of this tab: sent, then the
   result, with the reason of a refusal. It is outside what a refresh replaces. The request is
   sent once, never again; its result is asked every 2 s while it is `queued`. A failed reading
-  is tried again, less and less often, down to every 30 s. The page is read again 3 s after the
+  or an answer that is not a result, is tried again, less and less often, down to every 30 s. The page is read again 3 s after the
   sending, once NURSE had time to start a restart, and at the end of the request; if a reading is
   in progress, another one follows it. While a request is being sent, the buttons are greyed. A
   line is rewritten only when its words change.

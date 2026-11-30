@@ -503,6 +503,37 @@ def test_a_request_that_fails_to_be_written_leaves_nothing(
     refused(site, site.submit(token=token), 503, "actions_unavailable")
 
 
+def test_nothing_after_the_writing_can_turn_it_into_a_failure(
+    site: Site, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(*_: object, **__: object) -> None:
+        raise OSError("made up")
+
+    token = site.token()
+    monkeypatch.setattr("pathlib.Path.unlink", fail)
+
+    assert site.submit(token=token).status == 202
+
+
+def test_a_failed_cleanup_does_not_hide_a_failed_writing(
+    site: Site, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def full(*_: object) -> None:
+        raise PermissionError("made up")
+
+    def fail(*_: object, **__: object) -> None:
+        raise OSError("made up")
+
+    token = site.token()
+    monkeypatch.setattr("os.fsync", full)
+    monkeypatch.setattr("pathlib.Path.unlink", fail)
+
+    with caplog.at_level(logging.ERROR):
+        assert site.submit(token=token).outcome == (503, "actions_unavailable")
+
+    assert "PermissionError" in caplog.text
+
+
 def test_a_request_that_could_not_be_written_is_not_followed(
     site: Site, monkeypatch: pytest.MonkeyPatch
 ) -> None:
