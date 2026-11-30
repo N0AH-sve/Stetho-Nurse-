@@ -542,7 +542,7 @@ def test_program_handles_requests_until_stopped(
     stop = threading.Event()
     calls: list[int] = []
 
-    def fail_then_stop(_self: Reception) -> int:
+    def fail_then_stop(_self: Reception, _stopping: object) -> int:
         calls.append(1)
         if len(calls) == 3:
             stop.set()
@@ -846,7 +846,8 @@ def test_interrupted_action_is_unverified_and_never_run_again(tmp_path: Path) ->
     ("written", "expected"),
     [
         (answer("done"), "done"),
-        (answer("refused"), "unverified"),
+        (answer("refused"), "refused"),  # Docker did not run it
+        (answer("refused", started_at=None), "unverified"),
         (answer("queued"), "unverified"),
         (answer("done", rx_id="other"), "unverified"),
         (answer(["done"]), "unverified"),
@@ -1063,7 +1064,10 @@ def test_without_a_state_old_refusals_still_go_and_nothing_else(
     kept.write_text(json.dumps(answer("done", rx_id="action")))
     (tmp_path / "results" / "damaged.json").write_text("{")
     old = old_result(tmp_path, "old.json")
-    old.write_text(json.dumps(answer("refused", rx_id="old")))
+    old.write_text(json.dumps(answer("refused", rx_id="old", started_at=None)))
+    not_run = tmp_path / "results" / "not-run.json"
+    not_run.write_text(json.dumps(answer("refused", rx_id="not-run")))
+    os.utime(not_run, (EPOCH - 8 * 86400,) * 2)
     os.utime(old, (EPOCH - 8 * 86400,) * 2)
     for number in range(40):
         drop(tmp_path, request(f"f{number:02}"), f"f{number:02}.json")
@@ -1072,9 +1076,9 @@ def test_without_a_state_old_refusals_still_go_and_nothing_else(
         pass
 
     names = {path.name for path in (tmp_path / "results").iterdir()}
-    assert {"action.json", "damaged.json"} < names
+    assert {"action.json", "damaged.json", "not-run.json"} < names
     assert "old.json" not in names
-    assert len(names) == 5 + 2
+    assert len(names) == 5 + 3
 
 
 @pytest.mark.parametrize("step", ["write_result", "append_journal", "save_state", "write_log"])

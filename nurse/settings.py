@@ -121,6 +121,7 @@ class _Table:
 class Settings:
     auto_actions: bool
     max_actions_per_hour: int
+    manual_actions: bool
     container: str
     data_dir: Path
     proxy_url: str
@@ -210,6 +211,7 @@ def load_settings(path: Path) -> Settings:
     root = _Table(_read_toml(path), "")
     auto_actions = root.flag("auto_actions")
     maximum = root.number("max_actions_per_hour", 1, 100)
+    manual_actions = root.flag("manual_actions")
     hermes = root.table("hermes")
     container = hermes.text("container", _CONTAINER)
     data_dir = hermes.folder("data_dir")
@@ -221,6 +223,7 @@ def load_settings(path: Path) -> Settings:
     settings = Settings(
         auto_actions,
         maximum,
+        manual_actions,
         container,
         data_dir,
         proxy_url,

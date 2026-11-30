@@ -1,4 +1,4 @@
-"""Receives the requests and checks each one again. No command is run yet.
+"""Receives the requests, checks each one again and has the accepted one run.
 
 The prescription folder is written by STETHO, the exposed service: everything in it is hostile.
 """
@@ -12,24 +12,29 @@ import stat
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from nurse.records import (
     MAX_HANDLED,
     RX_ID,
     Entry,
+    Launch,
     State,
     StateError,
     append_journal,
     create_state_files,
+    finish_action,
     load_started,
     load_state,
     prune_results,
     recover_actions,
     result_path,
     save_state,
+    start_action,
     write_log,
     write_result,
 )
+from nurse.runner import Runner, timestamp
 from nurse.settings import ACTION_CODE, ACTION_TARGET, Action, Settings
 
 _LOG = logging.getLogger("nurse")
@@ -156,11 +161,16 @@ class Reception:
         actions: Mapping[str, Action],
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         check_hermes: HermesCheck = refuse_unchecked,
+        runner: Runner | None = None,  # `None`: nothing is ever run
     ) -> None:
         self._settings = settings
         self._actions = actions
         self._clock = clock
         self._check_hermes = check_hermes
+        self._runner = runner if settings.manual_actions else None
+        self._unwritten = False  # the end of an action could not be written, said once
+        # What was recorded for the running action, to record it again if the state loses it.
+        self._started: tuple[dict[str, Any], Launch, str] | None = None
         self._stuck: set[str] = set()  # files that could not be handled: not tried every second
         self._pruned_at: datetime | None = None
         self._full_of_stuck = False
@@ -175,7 +185,8 @@ class Reception:
         create_state_files(self._settings.log_dir, state)
         directories = self._settings.log_dir, self._settings.results_dir
         now = self._clock()
-        for rx_id in recover_actions(*directories, state, _timestamp(now), int(now.timestamp())):
+        seconds = int(now.timestamp())
+        for rx_id in recover_actions(*directories, state, timestamp(now), seconds):
             _LOG.warning("action %s was interrupted: its effect is not verified", rx_id)
         # An interruption may have come just before the public log. Nothing rests on it: a
         # failure here does not stop NURSE, and the next request writes it again.
@@ -184,8 +195,9 @@ class Reception:
         except OSError as error:
             _LOG.error("the public log cannot be written: %s", type(error).__name__)
 
-    def run_once(self) -> int:
-        """Handles a few waiting requests and returns their number."""
+    def run_once(self, stopping: Callable[[], bool] = lambda: False) -> int:
+        """Answers the action that ended, then some waiting requests. Returns their number."""
+        self.collect()
         flags = os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC
         folder = os.open(self._settings.prescriptions_dir, flags)
         try:
@@ -195,11 +207,67 @@ class Reception:
                 # Without a state, the identifiers of the actions are read apart.
                 actions = self._load_actions() if state is None else frozenset()
                 for name in names:
+                    if stopping():
+                        break  # the requests left wait for the next start
                     self._handle(folder, name, state, actions)
         finally:
             os.close(folder)
         self._prune(bool(names))
         return len(names)
+
+    def collect(self) -> None:
+        """Keeps the running action recorded, and writes its result once it ended.
+
+        Until it is written, NURSE stays busy.
+        """
+        if self._runner is None or self._started is None:
+            return
+        result = self._runner.ended()
+        state = self._load()
+        # Even before the end: neither a replay nor a restart may find the action unknown.
+        if state is None or not self._keep_recorded(state, self._started):
+            return  # tried again at the next pass
+        if result is None or not self._write_end(state, result):
+            return
+        self._unwritten = False
+        self._started = None
+        self._runner.written()
+        _LOG.info("action %s ended: %s", result["rx_id"], result["status"])
+
+    def _keep_recorded(self, state: State, started: tuple[dict[str, Any], Launch, str]) -> bool:
+        """Records the action again when a restored copy of the state does not know it."""
+        rx_id = started[0]["rx_id"]
+        if rx_id in state.pending or _has_ended(state, rx_id):
+            return True
+        try:
+            start_action(self._settings.log_dir, state, *started)
+        except OSError as error:
+            self._say_unwritten(error)
+            return False
+        # With it come back what protects it from a replay and what counts in the limits.
+        _LOG.warning("action %s was gone from the state: recorded again", rx_id)
+        return True
+
+    def _write_end(self, state: State, result: dict[str, Any]) -> bool:
+        """Whether the end of the action is recorded."""
+        rx_id = result["rx_id"]
+        directories = self._settings.log_dir, self._settings.results_dir
+        try:
+            if _has_ended(state, rx_id):
+                write_log(self._settings.results_dir, state.log())  # a later step had failed
+            else:
+                finish_action(*directories, state, result, int(self._clock().timestamp()))
+        except OSError as error:
+            self._say_unwritten(error)
+            # Only the public log may be missing once the state lists the action as ended.
+            return _has_ended(state, rx_id)
+        return True
+
+    def _say_unwritten(self, error: OSError) -> None:
+        if not self._unwritten:
+            # The message could hold a path of the installation.
+            _LOG.error("a running action cannot be written: %s", type(error).__name__)
+        self._unwritten = True
 
     def _load(self) -> State | None:
         try:
@@ -282,7 +350,9 @@ class Reception:
         now: datetime,
     ) -> None:
         seconds = int(now.timestamp())
-        answered = result_path(self._settings.results_dir, rx_id).exists()
+        # The running action is known even when a state just restored does not list it.
+        running = self._started is not None and rx_id == self._started[0]["rx_id"]
+        answered = running or result_path(self._settings.results_dir, rx_id).exists()
         if state is not None:
             actions = state.known_actions()
             answered = answered or rx_id in actions
@@ -299,7 +369,12 @@ class Reception:
         elif prescription is None:
             reason = "invalid_request"
         else:
-            reason = self._refusal(prescription, state, now)
+            refused = self._refusal(prescription, state, now)
+            if refused is None:
+                refused = self._start(prescription, state, now)
+                if refused is None:
+                    return
+            reason = refused
         entry: Entry = {
             "prescription": None if prescription is None else asdict(prescription),
             "result": _refused(rx_id, reason, now),
@@ -320,8 +395,26 @@ class Reception:
             write_log(self._settings.results_dir, state.log())
         _LOG.info("request %s refused: %s", rx_id, reason)
 
-    def _refusal(self, request: Prescription, state: State, now: datetime) -> str:
-        """The checks, in order. Nothing is run yet: a valid request is refused too."""
+    def _start(self, request: Prescription, state: State, now: datetime) -> str | None:
+        """Records the action as started, then runs it. Returns a refusal code, or `None`."""
+        if self._runner is None:
+            return "execution_disabled"
+        action = self._actions[request.action]
+        before = self._runner.note(action, request.target)
+        if before is None:
+            return "state_unreadable"  # no effect could be proven
+        restart = action.verify == RESTART_VERIFICATION
+        launch = Launch(int(now.timestamp()), action.code, request.origin, restart)
+        started_at = timestamp(now)
+        # Raises when it cannot be saved: nothing is then run.
+        start_action(self._settings.log_dir, state, asdict(request), launch, started_at)
+        self._started = asdict(request), launch, started_at
+        _LOG.info("action %s started: %s", request.rx_id, action.code)
+        self._runner.start(request.rx_id, action, request.target, before, started_at)
+        return None
+
+    def _refusal(self, request: Prescription, state: State, now: datetime) -> str | None:
+        """The checks, in order. `None`: nothing refuses the request."""
         age = now - request.moment()
         if age > MAX_AGE or -age > MAX_ADVANCE:
             return "expired"
@@ -330,20 +423,23 @@ class Reception:
             return "unknown_action"
         if request.origin == "auto":
             return "auto_disabled"  # automatic actions come after the alerts
+        if self._runner is not None and self._runner.busy:
+            return "busy"
         if action.target is None:
-            if request.target is not None:
-                return "invalid_target"
-        elif request.target is None or not action.target.allows(request.target):
+            fits = request.target is None
+        else:
+            fits = request.target is not None and action.target.allows(request.target)
+        if not fits:
             return "invalid_target"
         reason = self._check_hermes(action, request.target, now)
         if reason is None:
             maximum = self._settings.max_actions_per_hour
             reason = limit_reached(state, action, request.origin, maximum, int(now.timestamp()))
-        return reason or "execution_disabled"
+        return reason
 
 
-def _timestamp(moment: datetime) -> str:
-    return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+def _has_ended(state: State, rx_id: str) -> bool:
+    return any(entry["result"]["rx_id"] == rx_id for entry in state.actions)
 
 
 def _refused(rx_id: str, reason: str, now: datetime) -> Entry:
@@ -355,6 +451,6 @@ def _refused(rx_id: str, reason: str, now: datetime) -> Entry:
         "output_excerpt": None,
         "anomaly": None,
         "started_at": None,
-        "finished_at": _timestamp(now),
+        "finished_at": timestamp(now),
         "verified": None,
     }

@@ -68,6 +68,7 @@ def test_example_settings_are_valid_and_run_nothing_by_themselves() -> None:
     settings = load_settings(SETTINGS)
 
     assert (settings.auto_actions, settings.max_actions_per_hour) == (False, 7)
+    assert settings.manual_actions is False
     assert (settings.container, settings.proxy_url) == ("hermes", "http://docker-proxy:2375")
     assert settings.log_dir == Path("/log")
 
@@ -104,6 +105,8 @@ def test_example_catalogue_holds_the_five_actions() -> None:
     ("path", "value"),
     [
         ("auto_actions", "yes"),
+        ("manual_actions", "yes"),
+        ("manual_actions", 1),
         ("max_actions_per_hour", 0),
         ("max_actions_per_hour", 101),
         ("max_actions_per_hour", True),
@@ -158,7 +161,8 @@ def test_double_slash_cannot_hide_an_overlap(tmp_path: Path, path: str, value: s
 
 
 @pytest.mark.parametrize(
-    "path", ["auto_actions", "hermes.container", "docker.proxy_url", "paths.log_dir"]
+    "path",
+    ["auto_actions", "manual_actions", "hermes.container", "docker.proxy_url", "paths.log_dir"],
 )
 def test_missing_setting_is_refused(tmp_path: Path, path: str) -> None:
     assert settings_error(tmp_path, path, None).endswith("missing")
