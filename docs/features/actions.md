@@ -3,7 +3,7 @@
 > Status: NURSE receives [requests](#requests), [checks them in Hermes](#checks-in-hermes) and
 > [runs the manual ones](#running-an-action) when `manual_actions` is true, which is not the case
 > in the example. It publishes the [summary](#catalogue-summary) for the buttons. Automatic
-> actions, the buttons and STETHO's side do not exist yet. **Never
+> actions and the buttons do not exist yet; STETHO can [ask for an action](api.md#actions). **Never
 > tried against a real Docker, proxy or Hermes.**
 
 ## Purpose
@@ -299,8 +299,7 @@ four cases above, `restart_allowed_at`).
 actions for up to 2 minutes. While the prescription folder cannot be read, no new summary is
 written. Actions stay listed while the state can be read but not written, although none can then
 start, and while NURSE stays busy because the end of an action cannot be written. A
-`restart_allowed_at` in the past, which can stay up to 30 s, blocks nothing. STETHO does not read
-it yet.
+`restart_allowed_at` in the past, which can stay up to 30 s, blocks nothing.
 
 ## Docker client
 

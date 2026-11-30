@@ -30,6 +30,10 @@ OPERATIONS = {
     for method, operation in item.items()
 }
 SERVED = {
+    ("GET", "/api/v1/csrf-token"),
+    ("POST", "/api/v1/prescriptions"),
+    ("GET", "/api/v1/prescriptions/{rx_id}"),
+    ("GET", "/api/v1/actions"),
     ("GET", "/health"),
     ("GET", "/api/v1/status"),
     ("GET", "/api/v1/sensors/{sensor_id}"),
@@ -37,28 +41,21 @@ SERVED = {
     ("GET", "/api/v1/openapi.json"),
     ("GET", "/api/docs"),
 }
-LATER = {
-    ("GET", "/api/v1/csrf-token"),
-    ("POST", "/api/v1/prescriptions"),
-    ("GET", "/api/v1/prescriptions/{rx_id}"),
-    ("GET", "/api/v1/actions"),
-}
 
 
 def test_contract_is_a_valid_openapi_document() -> None:
     validate(CONTRACT)
 
 
-def test_routes_are_those_decided_for_now_and_later() -> None:
-    assert set(OPERATIONS) == SERVED | LATER
-    later = {key for key, op in OPERATIONS.items() if op.get("x-stetho-served") is False}
-    assert later == LATER
+def test_routes_are_those_decided_and_all_served() -> None:
+    assert set(OPERATIONS) == SERVED
+    assert all(operation.get("x-stetho-served", True) for operation in OPERATIONS.values())
 
 
-def test_only_reading_routes_are_served() -> None:
-    served = [key for key, op in OPERATIONS.items() if op.get("x-stetho-served", True)]
+def test_the_only_route_that_writes_is_the_submission() -> None:
+    writing = [key for key in OPERATIONS if key[0] != "GET"]
 
-    assert {method for method, _ in served} == {"GET"}
+    assert writing == [("POST", "/api/v1/prescriptions")]
 
 
 @pytest.mark.parametrize("key", sorted(OPERATIONS))
@@ -84,6 +81,7 @@ ERRORS = {
     "413": ("PayloadTooLarge",),
     "415": ("UnsupportedMediaType",),
     "500": ("InternalError",),
+    "503": ("ActionsUnavailable",),
 }
 
 
@@ -216,9 +214,10 @@ CODES = {
         "413",
         "415",
         "500",
+        "503",
     },
-    ("GET", "/api/v1/prescriptions/{rx_id}"): READ | {"404"},
-    ("GET", "/api/v1/actions"): READ,
+    ("GET", "/api/v1/prescriptions/{rx_id}"): READ | {"404", "503"},
+    ("GET", "/api/v1/actions"): READ | {"503"},
 }
 
 
@@ -266,6 +265,8 @@ def test_other_enumerations_are_the_decided_ones() -> None:
         "cross_site",
         "payload_too_large",
         "unsupported_media_type",
+        "requester_unknown",
+        "actions_unavailable",
     ]
 
 

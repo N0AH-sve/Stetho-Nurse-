@@ -328,7 +328,9 @@ def test_error_never_quotes_a_value(path: str, value: object) -> None:
 
 def test_unreadable_key_name_is_not_quoted() -> None:
     # `{password:value}` without a space is read by YAML as a single key.
-    message = error_of(changed("auth", {f"password:{MARKER}": None, "password": ""}))
+    message = error_of(
+        changed("auth", {f"password:{MARKER}": None, "password": "", "requester_header": ""})
+    )
 
     assert message == "unknown setting: auth.<unreadable key>"
 
@@ -392,3 +394,38 @@ def test_missing_file_is_refused(tmp_path: Path) -> None:
 
 def test_directory_instead_of_file_is_refused(tmp_path: Path) -> None:
     assert load_error(tmp_path).startswith("cannot read the file")
+
+
+@pytest.mark.parametrize(
+    ("value", "kept"),
+    [("", ""), ("X-Remote-User", "x-remote-user"), ("remote-user", "remote-user")],
+)
+def test_requester_header_is_empty_or_a_header_name(value: str, kept: str) -> None:
+    config = parse_config(changed("auth.requester_header", value))
+
+    assert config.auth.requester_header == kept
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "Authorization",
+        "proxy-authorization",
+        "Cookie",
+        "X-CSRF-Token",
+        "X User",
+        "X-User:",
+        "-X",
+        "X-User\n",
+        "é",
+        "a" * 65,
+        " ",
+        None,
+        True,
+    ],
+)
+def test_other_requester_header_is_refused(value: object) -> None:
+    message = error_of(changed("auth.requester_header", value))
+
+    assert message.startswith("auth.requester_header:")
+    assert "uthorization" not in message

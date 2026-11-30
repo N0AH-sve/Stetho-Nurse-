@@ -23,6 +23,9 @@ _MIN_PASSWORD_LENGTH = 16
 _MAX_HOST_LENGTH = 253
 # A guard rail against values that would break the probe, not an advised rhythm.
 _MAX_PROBE_SECONDS = 24 * 60 * 60
+_HEADER_NAME = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,63})")
+# Their value is a secret: it would be written in the log of the actions.
+_SECRET_HEADERS = ("authorization", "proxy-authorization", "cookie", "x-csrf-token")
 _HOST_LABEL = r"[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?"
 _HOST_NAME = re.compile(rf"{_HOST_LABEL}(?:\.{_HOST_LABEL})*")
 # The thresholds an installation may change, as in the rules of the module.
@@ -74,6 +77,8 @@ class ServerSettings:
 @dataclass(frozen=True)
 class AuthSettings:
     password: Secret  # empty: the reverse proxy handles authentication
+    # Lower case. The header where the proxy names who asks for an action; empty: none.
+    requester_header: str
 
 
 @dataclass(frozen=True)
@@ -263,6 +268,18 @@ class _Section:
             )
         return Secret(value)
 
+    def header_name(self, key: str) -> str:
+        """Empty, or the name of an HTTP header, in lower case."""
+        value = self.text(key, allow_empty=True)
+        if not value:
+            return value
+        if not _HEADER_NAME.fullmatch(value) or value.lower() in _SECRET_HEADERS:
+            raise ConfigError(
+                f"{self.path(key)}: must be empty or a header name (letters, digits and '-') "
+                "that holds no secret"
+            )
+        return value.lower()
+
     def names(self, key: str, wildcard: str) -> tuple[str, ...] | None:
         """A list of distinct folder names, or None for the wildcard word."""
         value = self.take(key)
@@ -393,7 +410,10 @@ def parse_config(document: object) -> Config:
     section.close()
 
     section = root.section("auth")
-    auth = AuthSettings(password=section.password("password"))
+    auth = AuthSettings(
+        password=section.password("password"),
+        requester_header=section.header_name("requester_header"),
+    )
     section.close()
 
     section = root.section("probe")

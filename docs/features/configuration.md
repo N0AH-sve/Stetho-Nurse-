@@ -41,6 +41,10 @@ web server is given all its settings, so that it reads no environment variable.
 - **Empty secrets.** `auth.password` and `alerts.discord.webhook_url` must be present but may be
   empty. An empty password means that the reverse proxy handles authentication.
 - **Password.** Empty, or at least 16 characters; characters are counted, not bytes.
+- **Requester header.** `auth.requester_header` must be present and may be empty. Otherwise it is
+  a header name of up to 64 letters, digits and `-`, in any case. `Authorization`,
+  `Proxy-Authorization`, `Cookie` and `X-CSRF-Token` are refused: their value would be written
+  in the log of the actions. See [who asks](api.md#who-asks).
 - **Host names.** `server.allowed_hosts` is a non-empty list of distinct names or addresses,
   without port, wildcard or final dot; IPv6 addresses are between brackets. Case is ignored, and
   every written form of an IPv6 address is the same.
