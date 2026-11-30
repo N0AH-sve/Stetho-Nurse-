@@ -12,8 +12,6 @@ from nurse.settings import Action
 
 _MAX_ADVANCE = timedelta(minutes=1)
 _SERVING = ("running", "degraded")
-# With one of these reasons, a degraded gateway is a dead one.
-_WATCHDOGS = ("loop_liveness_watchdog", "shutdown_watchdog")
 _EXECUTIONS = "cron/executions.db"
 _BOARD = "kanban.db"
 
@@ -50,7 +48,8 @@ def _gateway_restarted(data_dir: Path, before: Before, since: datetime, now: dat
     status = state.get("gateway_state")
     if status not in _SERVING:
         return False
-    if status == "degraded" and state.get("exit_reason") in _WATCHDOGS:
+    # A reason may say that the process is dead, as the watchdog ones do: none is accepted.
+    if status == "degraded" and state.get("exit_reason") is not None:
         return False
     # A command writes this date as a number: only text comes from a gateway.
     if not since < _moment(state.get("updated_at")) <= now + _MAX_ADVANCE:
@@ -71,16 +70,18 @@ def _last_execution(data_dir: Path) -> int:
 
 def _job_ran(data_dir: Path, target: str, before: Before, since: datetime, now: datetime) -> bool:
     # A failed delivery is a failed run, as for Hermes. An unknown outcome proves nothing.
+    # The run NURSE asked for cannot be told apart: one new run that is not a success, which
+    # comes first here, proves nothing.
     rows = select(
         data_dir,
         _EXECUTIONS,
-        "SELECT claimed_at FROM executions WHERE job_id = ? AND rowid > ? "
-        "AND status = 'completed' AND (delivery_outcome IS NULL OR delivery_outcome IN "
-        "('delivered', 'queued', 'not_configured', 'suppressed', 'suppressed_acked')) "
-        "ORDER BY rowid DESC LIMIT 1",
+        "SELECT claimed_at, status = 'completed' AND (delivery_outcome IS NULL OR "
+        "delivery_outcome IN ('delivered', 'queued', 'not_configured', 'suppressed', "
+        "'suppressed_acked')) AS succeeded FROM executions WHERE job_id = ? AND rowid > ? "
+        "ORDER BY succeeded, rowid DESC LIMIT 1",
         (target, str(before[0])),
     )
-    return bool(rows) and since <= _moment(rows[0][0]) <= now + _MAX_ADVANCE
+    return bool(rows) and rows[0][1] == 1 and since <= _moment(rows[0][0]) <= now + _MAX_ADVANCE
 
 
 def _current_attempt(data_dir: Path, target: str) -> int:

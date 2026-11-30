@@ -4,6 +4,7 @@ import sqlite3
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 
@@ -105,7 +106,6 @@ def test_a_new_serving_gateway_proves_a_restart(home: Path, code: str) -> None:
         {"start_time": 1000},  # a container may give the same number to the new process
         {"pid": 101},
         {"gateway_state": "degraded"},
-        {"gateway_state": "degraded", "exit_reason": "made-up other reason"},
     ],
 )
 def test_accepted_restarts(home: Path, changes: dict[str, object]) -> None:
@@ -127,6 +127,8 @@ def test_accepted_restarts(home: Path, changes: dict[str, object]) -> None:
         {"gateway_state": ["running"]},
         {"gateway_state": "degraded", "exit_reason": "loop_liveness_watchdog"},
         {"gateway_state": "degraded", "exit_reason": "shutdown_watchdog"},
+        {"gateway_state": "degraded", "exit_reason": "made-up other reason"},
+        {"gateway_state": "degraded", "exit_reason": ""},
         {"updated_at": int(SINCE.timestamp()) + 30},  # written by a command
         {"updated_at": EARLIER},
         {"updated_at": SINCE.isoformat()},
@@ -224,7 +226,8 @@ def add_run(
     sql(
         home / "cron" / "executions.db",
         "INSERT INTO executions (id, job_id, source, process_id, pid, status, claimed_at, "
-        "delivery_outcome) VALUES ('made-up-new', ?, 'manual', 'made-up', 1, ?, ?, ?)",
+        "delivery_outcome) VALUES (?, ?, 'manual', 'made-up', 1, ?, ?, ?)",
+        uuid4().hex,
         job,
         status,
         claimed,
@@ -264,6 +267,32 @@ def test_a_new_successful_run_proves_a_rerun(home: Path, delivery: str | None) -
 )
 def test_a_run_that_proves_no_rerun(home: Path, run: dict[str, object]) -> None:
     assert not ran(home, **run)
+
+
+@pytest.mark.parametrize(
+    ("status", "delivery"),
+    [("failed", None), ("running", None), ("claimed", None), ("completed", "failed")],
+)
+@pytest.mark.parametrize("success_first", [True, False])
+def test_a_success_next_to_another_new_run_proves_nothing(
+    home: Path, status: str, delivery: str | None, success_first: bool
+) -> None:
+    proof = HermesProof(home)
+    before = proof.note(ACTIONS["RERUN_JOB"], JOB)
+    assert before is not None
+    runs = [("completed", "delivered"), (status, delivery)]
+    for run in runs if success_first else list(reversed(runs)):
+        add_run(home, *run)
+    assert not proof.shows(ACTIONS["RERUN_JOB"], JOB, before, SINCE, NOW)
+
+
+def test_several_new_successful_runs_prove_a_rerun(home: Path) -> None:
+    proof = HermesProof(home)
+    before = proof.note(ACTIONS["RERUN_JOB"], JOB)
+    assert before is not None
+    add_run(home)
+    add_run(home)
+    assert proof.shows(ACTIONS["RERUN_JOB"], JOB, before, SINCE, NOW)
 
 
 def test_an_earlier_successful_run_proves_nothing(home: Path) -> None:

@@ -274,7 +274,7 @@ date more than 1 minute ahead proves nothing.
 | `verify` | Noted before | The effect is there when |
 | --- | --- | --- |
 | `gateway_restarted` | `pid` and `start_time` of `gateway_state.json`, both needed | All of the conditions below |
-| `job_ran` | The last row of `cron/executions.db` | A later row of the job, claimed since the start, is `completed`, and its delivery did not fail |
+| `job_ran` | The last row of `cron/executions.db` | The job has later rows, all `completed` and without failed delivery, and the last one was claimed since the start |
 | `job_paused` | The job of `cron/jobs.json` is enabled | The job is there once, with `enabled` false |
 | `task_reclaimed` | The current attempt, not ended, on the active default board | That same attempt ended as `reclaimed` since the start |
 
@@ -282,23 +282,25 @@ A restart is proven when:
 
 - `gateway_state.json` gives a `pid` and a `start_time`, of which at least one changed, since a
   container may give the same `pid` again;
-- `gateway_state` is `running` or `degraded`, without a watchdog reason when `degraded`;
+- `gateway_state` is `running`, or `degraded` without any `exit_reason`: a reason may say that
+  the process is dead;
 - `updated_at` is a text later than the start: a
   [command writes a number](../hermes/commands.md#the-cli-makes-the-state-file-look-alive);
 - `state/gateway.lifecycle.json` is `running`, for the same `pid`, with a `started_at` later
   than the start.
 
-A delivery outcome that NURSE does not know proves nothing. A task may already be running again
-after a reclaim: only the noted attempt tells.
+A delivery outcome that NURSE does not know proves nothing. The run that NURSE asked for cannot
+be told apart: one later run that failed or is not finished leaves the effect unproven. A task may
+already be running again after a reclaim: only the noted attempt tells.
 
 **Limits.** Nothing was tried on a real installation, and the proofs rest on formats read in the
 source code. A run or a reclaim made by someone else during the action cannot be told from the
-one NURSE asked for: a successful run counts even next to a failed one. A restart is read at
-one moment, without the heartbeat file: a new gateway that stops answering right after writing
-its files, or one pass of a crash loop, can pass. A `degraded` gateway with a reason other than
-the two of the watchdog is accepted. **Unverified:** whether Hermes writes the delivery outcome after the status
-`completed`; an empty outcome is accepted, so a delivery could fail after the proof. The dates of
-Hermes and the clock of NURSE are taken to agree, which holds for containers of one server.
+one NURSE asked for. A restart is read at one moment, without the heartbeat file: a new gateway
+that stops answering right after writing its files, or one pass of a crash loop, can pass. A
+restart that leaves a `degraded` gateway with a harmless reason stays unproven. **Unverified:**
+whether Hermes writes the delivery outcome after the status `completed`; an empty outcome is
+accepted, so a delivery could fail after the proof. The dates of Hermes and the clock of NURSE
+are taken to agree, which holds for containers of one server.
 
 ## Decided, not implemented yet
 
@@ -314,6 +316,9 @@ Decided on 2026-11-27.
   queue. **Limit:** a long rerun also blocks an urgent restart.
 - **Catalogue.** The five actions, without `gateway start`. A restart without effect is
   `unverified`.
+- **Rerun proof after the command.** The proof of a rerun is read only once the command has
+  ended, so that its delivery outcome is more likely written. This does not cover a command
+  still running after its delay, nor one that only hands the job to the gateway.
 - **Long rerun.** Waited for 30 minutes at most, then `timeout`, never retried: the command may
   go on, since Docker offers no call to stop it.
 - **Command output.** Only known verdict lines are kept, never free text, since a command can
