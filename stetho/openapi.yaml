@@ -576,6 +576,44 @@ components:
           oneOf: [{ $ref: "#/components/schemas/Timestamp" }, { type: "null" }]
         verified: { type: [boolean, "null"] }
 
+    CatalogueSummary:
+      description: >
+        File written by NURSE in the results directory, every 30 s and when it changes. Older
+        than 2 minutes, or missing, it offers no action. It holds no command.
+      type: object
+      required: [written_at, actions_allowed, restart_allowed_at, actions]
+      additionalProperties: false
+      properties:
+        written_at: { $ref: "#/components/schemas/Timestamp" }
+        actions_allowed:
+          description: False while NURSE can run no action. The list is then empty.
+          type: boolean
+        restart_allowed_at:
+          description: Until then NURSE refuses a restart as too soon. Null when it does not.
+          oneOf: [{ $ref: "#/components/schemas/Timestamp" }, { type: "null" }]
+        actions:
+          type: array
+          items: { $ref: "#/components/schemas/CatalogueAction" }
+
+    CatalogueAction:
+      type: object
+      required: [code, label, target, restart]
+      additionalProperties: false
+      properties:
+        code: { $ref: "#/components/schemas/ActionCode" }
+        label:
+          type: object
+          required: [en]
+          additionalProperties: false
+          properties:
+            en: { type: string, minLength: 1 }
+            fr: { type: string, minLength: 1 }
+            es: { type: string, minLength: 1 }
+        target:
+          description: What the action applies to, or null.
+          enum: [cron_job, kanban_task, null]
+        restart: { type: boolean }
+
     ActionLogEntry:
       description: Who asked for what, when, and what came of it.
       type: object

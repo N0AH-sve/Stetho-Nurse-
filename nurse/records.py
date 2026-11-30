@@ -42,6 +42,7 @@ JOURNAL_NAME = "journal.jsonl"  # the refused requests
 ACTIONS_NAME = "actions.jsonl"  # the started actions: refusals never reach this journal
 # A request identifier cannot start with "_": no result can take this name.
 LOG_NAME = "_log.json"
+SUMMARY_NAME = "_catalogue.json"  # what STETHO needs to offer the actions
 _TEMPORARY = ".tmp-"
 LOCK_NAME = "lock"
 
@@ -408,6 +409,10 @@ def write_log(results_dir: Path, entries: Iterable[Entry]) -> None:
     _write_atomically(results_dir / LOG_NAME, list(entries), 0o640)
 
 
+def write_summary(results_dir: Path, summary: Entry) -> None:
+    _write_atomically(results_dir / SUMMARY_NAME, summary, 0o640)
+
+
 def _read_result(path: Path) -> Entry | None:
     try:
         with path.open("rb") as stream:
@@ -443,7 +448,11 @@ def prune_results(
     """
     found = []
     for path in results_dir.iterdir():
-        if path.name == LOG_NAME or path.suffix != ".json" or path.name.startswith("."):
+        if (
+            path.name in (LOG_NAME, SUMMARY_NAME)
+            or path.suffix != ".json"
+            or path.name.startswith(".")
+        ):
             continue
         if actions is None and not _is_refusal(path):
             continue

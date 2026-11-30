@@ -94,6 +94,12 @@ def result(tmp_path: Path, rx_id: str = "rx-1") -> dict[str, Any]:
     return document
 
 
+def answers(tmp_path: Path) -> list[Path]:
+    """What is in the results folder, apart from the summary of the catalogue."""
+    found = (tmp_path / "results").iterdir()
+    return [path for path in found if path.name != records.SUMMARY_NAME]
+
+
 def log(tmp_path: Path) -> list[dict[str, Any]]:
     document = json.loads((tmp_path / "results" / "_log.json").read_bytes())
     assert isinstance(document, list)
@@ -267,7 +273,7 @@ def test_other_names_are_left_alone(tmp_path: Path, name: str) -> None:
 
     assert service.run_once() == 0
     assert path.exists()
-    assert list((tmp_path / "results").iterdir()) == []
+    assert answers(tmp_path) == []
 
 
 def test_folders_do_not_take_the_place_of_requests(tmp_path: Path) -> None:
@@ -383,7 +389,7 @@ def test_nothing_is_answered_when_the_state_cannot_be_saved(
 
     assert [service.run_once(), service.run_once()] == [1, 0]
     assert path.exists()
-    assert list((tmp_path / "results").iterdir()) == []
+    assert answers(tmp_path) == []
     assert "made-up" not in caplog.text
 
 
@@ -399,6 +405,7 @@ def test_what_stetho_reads_can_be_read_by_its_group_only(tmp_path: Path) -> None
     assert modes == {
         "rx-1.json": 0o640,
         "_log.json": 0o640,
+        "_catalogue.json": 0o640,
         "state.json": 0o600,
         "started.json": 0o600,
         "initialized": 0o600,
@@ -591,7 +598,7 @@ def test_request_stays_when_the_journal_cannot_be_written(tmp_path: Path) -> Non
     service.run_once()
 
     assert path.exists()
-    assert list((tmp_path / "results").iterdir()) == []
+    assert answers(tmp_path) == []
 
 
 def test_result_removed_while_pruning_is_ignored(
@@ -997,7 +1004,7 @@ def test_a_flood_of_refusals_cannot_erase_an_action(
         pass
 
     assert result(tmp_path)["status"] == "unverified"
-    assert len(list((tmp_path / "results").iterdir())) == 5 + 2  # the action and the log
+    assert len(answers(tmp_path)) == 5 + 2  # the action and the log
     assert [e["result"]["rx_id"] for e in log(tmp_path)].count("rx-1") == 1
     assert '"rx-1"' in (tmp_path / "log" / "actions.jsonl").read_text()
 
@@ -1075,7 +1082,7 @@ def test_without_a_state_old_refusals_still_go_and_nothing_else(
     while service.run_once():
         pass
 
-    names = {path.name for path in (tmp_path / "results").iterdir()}
+    names = {path.name for path in answers(tmp_path)}
     assert {"action.json", "damaged.json", "not-run.json"} < names
     assert "old.json" not in names
     assert len(names) == 5 + 3
@@ -1350,7 +1357,7 @@ def test_nothing_is_written_when_the_actions_cannot_be_known(
 
     service.run_once()
 
-    assert list((tmp_path / "results").iterdir()) == []
+    assert answers(tmp_path) == []
     assert [line["result"]["rx_id"] for line in journal(tmp_path)] == ["other"]
 
 
@@ -1417,7 +1424,7 @@ def test_identifiers_lost_while_running_are_not_a_first_start(tmp_path: Path, lo
 
     service.run_once()
 
-    assert list((tmp_path / "results").iterdir()) == []
+    assert answers(tmp_path) == []
     assert [line["result"]["refusal_reason"] for line in journal(tmp_path)] == ["state_unreadable"]
     assert not (tmp_path / "log" / "started.json").exists()
     if lost != "identifiers":
