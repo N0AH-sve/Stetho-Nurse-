@@ -54,6 +54,8 @@ summary { cursor: pointer; }
 #requests { max-width: 70rem; margin: 0 auto 1.5rem; background: var(--paper);
   border: 1px solid var(--line); border-radius: .5rem; padding: 1rem; }
 #requests ul { margin: 0; padding-left: 1.25rem; }
+/* Room for the warning that stays at the top of the screen. */
+#requests li { scroll-margin-top: 6rem; }
 dialog { border: 1px solid var(--line); border-radius: .5rem; max-width: min(30rem, 100% - 2rem);
   color: var(--ink); background: var(--paper); }
 .choices { display: flex; flex-wrap: wrap; gap: .75rem; justify-content: flex-end; }

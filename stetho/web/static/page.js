@@ -138,6 +138,8 @@ function newLine(request) {
   line.append(name, " ", message);
   section.querySelector("ul").prepend(line);
   section.hidden = false;
+  // The button may be far down: only a new line moves the page, and only if it is out of sight.
+  line.scrollIntoView({ block: "nearest" });
   return message;
 }
 

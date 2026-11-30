@@ -252,3 +252,10 @@ def test_the_script_sends_a_request_once_and_only_after_the_confirmation() -> No
     assert script.count("runAsked()") == 2  # its definition, and the button of the dialog
     assert script.count("send(request)") == 2
     assert "confirm(" not in script  # never a dialog of the browser
+
+
+def test_only_a_new_line_moves_the_page() -> None:
+    script = (STATIC / "page.js").read_text(encoding="utf-8")
+
+    assert script.count("scrollIntoView") == 1
+    assert 'line.scrollIntoView({ block: "nearest" })' in script

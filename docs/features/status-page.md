@@ -50,11 +50,11 @@ The page is at the root address of STETHO.
   sent once, never again; its result is asked every 2 s while it is `queued`, and a failed
   reading is tried again. The page is read again 3 s after the sending, once NURSE had time to
   start a restart, and at the end of the request.
+- **In sight.** A new line scrolls the page to itself when it is out of sight. Later changes of
+  the line do not move the page.
 - **Words.** An answer that does not come is never shown as a refusal: the request may have been
   sent, and the line says to check before trying again.
-- **Limits.** A reload of the page forgets the lines, although the actions go on. A reader far
-  down the page, on a phone for example, does not see a new line without scrolling up; screen
-  readers announce it. A countdown can lag in a hidden tab until the next refresh.
+- **Limits.** A reload of the page forgets the lines, although the actions go on. A countdown can lag in a hidden tab until the next refresh.
 
 ## Rendering and refresh
 
@@ -102,7 +102,7 @@ scrolling, the return to normal, and a 390 pixel wide screen. On 2026-11-30, wit
 reception of NURSE and a made-up execution: the notice with and without the script, the dialog,
 cancelling, one request for a double click, the countdown, the following of an action and of a
 refusal, the texts and hidden buttons offline, the focus kept on a button, and the 390 pixel
-screen. The other outcomes of a request were not tried. Repeat this after a change of the
+screen, where a new line comes into sight from further down. The other outcomes of a request were not tried. Repeat this after a change of the
 script.
 
 ## Decisions
