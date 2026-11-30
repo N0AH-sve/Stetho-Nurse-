@@ -137,16 +137,23 @@ def _gateway(data_dir: Path) -> str | None:
     raise UnreadableError  # absent or unknown: it could be a deliberate stop
 
 
-def _job(data_dir: Path, target: str, must_be_idle: bool) -> str | None:
+def find_job(data_dir: Path, target: str) -> dict[str, object] | None:
+    """The job with this identifier, its `enabled` being a boolean, or `None`."""
     jobs = json_object(data_dir, "cron/jobs.json").get("jobs")
     if not isinstance(jobs, list) or not all(isinstance(job, dict) for job in jobs):
         raise UnreadableError
     found = [job for job in jobs if job.get("id") == target]
     if not found:
-        return _NOT_FOUND
+        return None
     if len(found) > 1 or not isinstance(found[0].get("enabled"), bool):
         raise UnreadableError
-    job = found[0]
+    return dict(found[0])
+
+
+def _job(data_dir: Path, target: str, must_be_idle: bool) -> str | None:
+    job = find_job(data_dir, target)
+    if job is None:
+        return _NOT_FOUND
     if not job["enabled"]:
         return _NOT_RELEVANT
     if not must_be_idle:

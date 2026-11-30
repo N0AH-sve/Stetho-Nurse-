@@ -172,6 +172,45 @@ def test_nothing_is_noted_without_a_gateway_state(home: Path) -> None:
     assert HermesProof(home).note(ACTIONS["RESTART_GATEWAY"], None) is None
 
 
+@pytest.mark.parametrize("missing", ["pid", "start_time"])
+@pytest.mark.parametrize("value", [None, "101"])
+def test_nothing_is_noted_without_both_process_values(
+    home: Path, missing: str, value: object
+) -> None:
+    old_gateway(home)
+    path = home / "gateway_state.json"
+    path.write_text(json.dumps(json.loads(path.read_text()) | {missing: value}))
+    assert HermesProof(home).note(ACTIONS["RESTART_GATEWAY"], None) is None
+
+
+@pytest.mark.parametrize("source", ["gateway_state.json", "state/gateway.lifecycle.json"])
+@pytest.mark.parametrize("content", [None, b"", b'{"pid": 2', b"[]"])
+def test_a_restart_file_that_cannot_be_read_proves_nothing(
+    home: Path, source: str, content: bytes | None
+) -> None:
+    new_gateway(home)
+    if content is None:
+        (home / source).unlink()
+    else:
+        (home / source).write_bytes(content)
+    proof = HermesProof(home)
+    assert not proof.shows(ACTIONS["RESTART_GATEWAY"], None, (101, 1000), SINCE, NOW)
+
+
+@pytest.mark.parametrize(("ahead", "expected"), [(60, True), (61, False)])
+@pytest.mark.parametrize("date", ["updated_at", "started_at"])
+def test_how_far_ahead_a_restart_date_may_be(
+    home: Path, date: str, ahead: int, expected: bool
+) -> None:
+    value: dict[str, object] = {date: (NOW + timedelta(seconds=ahead)).isoformat()}
+    if date == "updated_at":
+        new_gateway(home, value)
+    else:
+        new_gateway(home, life=value)
+    proof = HermesProof(home)
+    assert proof.shows(ACTIONS["RESTART_GATEWAY"], None, (101, 1000), SINCE, NOW) is expected
+
+
 # --- Rerun ------------------------------------------------------------------------------------
 
 
@@ -240,6 +279,18 @@ def test_a_first_run_in_an_empty_history_counts(home: Path) -> None:
     assert ran(home)
 
 
+@pytest.mark.parametrize(
+    ("claimed", "expected"),
+    [
+        (SINCE, True),
+        (NOW + timedelta(seconds=60), True),
+        (NOW + timedelta(seconds=61), False),
+    ],
+)
+def test_when_a_run_may_have_been_claimed(home: Path, claimed: datetime, expected: bool) -> None:
+    assert ran(home, claimed=claimed.isoformat()) is expected
+
+
 # --- Pause ------------------------------------------------------------------------------------
 
 
@@ -268,8 +319,9 @@ def test_only_a_disabled_job_proves_a_pause(home: Path, jobs: object, expected: 
     assert proof.shows(ACTIONS["PAUSE_JOB"], JOB, before, SINCE, NOW) is expected
 
 
-def test_nothing_is_noted_for_a_missing_job(home: Path) -> None:
-    set_jobs(home, [])
+@pytest.mark.parametrize("jobs", [[], [{"id": JOB, "enabled": False}], [{"id": JOB}]])
+def test_nothing_is_noted_unless_the_job_is_enabled(home: Path, jobs: object) -> None:
+    set_jobs(home, jobs)
     assert HermesProof(home).note(ACTIONS["PAUSE_JOB"], JOB) is None
 
 
@@ -336,6 +388,38 @@ def test_nothing_is_noted_on_another_active_board(home: Path) -> None:
     assert HermesProof(home).note(ACTIONS["UNBLOCK_KANBAN_TASK"], TASK) is None
 
 
+@pytest.mark.parametrize(("ahead", "expected"), [(60, True), (61, False)])
+def test_how_far_ahead_a_reclaim_may_be(home: Path, ahead: int, expected: bool) -> None:
+    proof = HermesProof(home)
+    before = proof.note(ACTIONS["UNBLOCK_KANBAN_TASK"], TASK)
+    assert before is not None
+    end_attempt(home, before[0], "reclaimed", int(NOW.timestamp()) + ahead)
+    assert proof.shows(ACTIONS["UNBLOCK_KANBAN_TASK"], TASK, before, SINCE, NOW) is expected
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "UPDATE task_runs SET outcome = 'reclaimed' WHERE id = ?",
+        "UPDATE task_runs SET task_id = 't_ffffffff' WHERE id = ?",
+    ],
+)
+def test_nothing_is_noted_for_an_attempt_ended_or_of_another_task(home: Path, change: str) -> None:
+    proof = HermesProof(home)
+    before = proof.note(ACTIONS["UNBLOCK_KANBAN_TASK"], TASK)
+    assert before is not None
+    sql(home / "kanban.db", change, before[0])
+    assert proof.note(ACTIONS["UNBLOCK_KANBAN_TASK"], TASK) is None
+
+
+def test_the_noted_attempt_of_another_task_proves_nothing(home: Path) -> None:
+    proof = HermesProof(home)
+    before = proof.note(ACTIONS["UNBLOCK_KANBAN_TASK"], TASK)
+    assert before is not None
+    end_attempt(home, before[0], "reclaimed", int(NOW.timestamp()))
+    assert not proof.shows(ACTIONS["UNBLOCK_KANBAN_TASK"], "t_ffffffff", before, SINCE, NOW)
+
+
 # --- Unreadable -------------------------------------------------------------------------------
 
 
@@ -361,3 +445,11 @@ def test_a_missing_target_notes_and_proves_nothing(home: Path, code: str) -> Non
     proof = HermesProof(home)
     assert proof.note(ACTIONS[code], None) is None
     assert not proof.shows(ACTIONS[code], None, (1,), SINCE, NOW)
+
+
+@pytest.mark.parametrize("code", RESTARTS)
+def test_a_restart_with_a_target_notes_and_proves_nothing(home: Path, code: str) -> None:
+    new_gateway(home)
+    proof = HermesProof(home)
+    assert proof.note(ACTIONS[code], JOB) is None
+    assert not proof.shows(ACTIONS[code], JOB, (101, 1000), SINCE, NOW)

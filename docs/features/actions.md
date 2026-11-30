@@ -273,9 +273,9 @@ date more than 1 minute ahead proves nothing.
 
 | `verify` | Noted before | The effect is there when |
 | --- | --- | --- |
-| `gateway_restarted` | `pid` and `start_time` of `gateway_state.json` | All of the conditions below |
+| `gateway_restarted` | `pid` and `start_time` of `gateway_state.json`, both needed | All of the conditions below |
 | `job_ran` | The last row of `cron/executions.db` | A later row of the job, claimed since the start, is `completed`, and its delivery did not fail |
-| `job_paused` | The job is in `cron/jobs.json` | The job is there once, with `enabled` false |
+| `job_paused` | The job of `cron/jobs.json` is enabled | The job is there once, with `enabled` false |
 | `task_reclaimed` | The current attempt, not ended, on the active default board | That same attempt ended as `reclaimed` since the start |
 
 A restart is proven when:
@@ -293,7 +293,10 @@ after a reclaim: only the noted attempt tells.
 
 **Limits.** Nothing was tried on a real installation, and the proofs rest on formats read in the
 source code. A run or a reclaim made by someone else during the action cannot be told from the
-one NURSE asked for. **Unverified:** whether Hermes writes the delivery outcome after the status
+one NURSE asked for: a successful run counts even next to a failed one. A restart is read at
+one moment, without the heartbeat file: a new gateway that stops answering right after writing
+its files, or one pass of a crash loop, can pass. A `degraded` gateway with a reason other than
+the two of the watchdog is accepted. **Unverified:** whether Hermes writes the delivery outcome after the status
 `completed`; an empty outcome is accepted, so a delivery could fail after the proof. The dates of
 Hermes and the clock of NURSE are taken to agree, which holds for containers of one server.
 

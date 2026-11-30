@@ -7,7 +7,7 @@ nothing. No content is selected: no name, prompt, title or error.
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from nurse.hermes import UnreadableError, check_board, json_object, select
+from nurse.hermes import UnreadableError, check_board, find_job, json_object, select
 from nurse.settings import Action
 
 _MAX_ADVANCE = timedelta(minutes=1)
@@ -59,16 +59,6 @@ def _gateway_restarted(data_dir: Path, before: Before, since: datetime, now: dat
     if life.get("phase") != "running" or _whole(life.get("pid")) != pid:
         return False
     return since < _moment(life.get("started_at")) <= now + _MAX_ADVANCE
-
-
-def _job(data_dir: Path, target: str) -> dict[str, object]:
-    jobs = json_object(data_dir, "cron/jobs.json").get("jobs")
-    if not isinstance(jobs, list):
-        raise UnreadableError
-    found = [job for job in jobs if isinstance(job, dict) and job.get("id") == target]
-    if len(found) != 1:
-        raise UnreadableError
-    return found[0]
 
 
 def _last_execution(data_dir: Path) -> int:
@@ -124,7 +114,10 @@ def _task_reclaimed(
 
 
 def _note_gateway(data_dir: Path, _target: str) -> Before:
-    return _process(json_object(data_dir, "gateway_state.json"))
+    process = _process(json_object(data_dir, "gateway_state.json"))
+    if None in process:
+        raise UnreadableError  # a change could not be told from a value that appears
+    return process
 
 
 def _note_run(data_dir: Path, _target: str) -> Before:
@@ -132,7 +125,9 @@ def _note_run(data_dir: Path, _target: str) -> Before:
 
 
 def _note_pause(data_dir: Path, target: str) -> Before:
-    _job(data_dir, target)
+    job = find_job(data_dir, target)
+    if job is None or job["enabled"] is not True:
+        raise UnreadableError  # a job already disabled would prove any pause
     return ()
 
 
@@ -152,7 +147,8 @@ def _shows_restart(
 def _job_paused(
     data_dir: Path, target: str, _before: Before, _since: datetime, _now: datetime
 ) -> bool:
-    return _job(data_dir, target).get("enabled") is False
+    job = find_job(data_dir, target)
+    return job is not None and job["enabled"] is False
 
 
 # For each verification: what to note before, and how to see the effect.
