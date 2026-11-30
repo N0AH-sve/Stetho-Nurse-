@@ -96,8 +96,9 @@ logged and does not end the monitoring.
 ## Module layout
 
 Each module is a folder of `stetho/modules/`. [`gateway`](gateway.md) and
-[`platforms`](platforms.md) each have a reader with its adapters, rules and a sensor. A sensor has an `id`, a `title`, a `group` and
-`read(now, sleep)`, which returns its result and anomalies. `build_sensors` lists the sensors of
+[`platforms`](platforms.md) each have a reader with its adapters, rules and a sensor, and
+[`scheduler`](scheduler.md) a reader, rules and a sensor. A sensor has an `id`, a `title`, a
+`group` and `read(now, sleep)`, which returns its result and anomalies. `build_sensors` lists the sensors of
 the enabled modules.
 
 ## Tests

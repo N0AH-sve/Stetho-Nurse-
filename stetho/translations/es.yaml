@@ -258,3 +258,28 @@ platforms:
     error: "Error"
   value:
     not_shown: "No se muestra: consulta los registros de Hermes"
+scheduler:
+  title: "Planificador"
+  group: "Tareas programadas"
+  summary:
+    running: "En marcha"
+    silent: "En silencio desde hace {age}: las tareas programadas ya no se inician"
+    failing: "Funciona, pero ninguna pasada ha tenido éxito desde hace {age}"
+    success_unknown: "Funciona, pero no se puede comprobar si sus pasadas tienen éxito"
+    unusable: "No se puede comprobar el planificador"
+    not_assessed: "No evaluado: el gateway no funciona con normalidad"
+    gateway_down: "No se puede comprobar el planificador: el gateway no funciona con normalidad"
+    all_running: "Todos los planificadores están en marcha ({count})"
+    of_profile: "{name}: {summary}"
+  advice:
+    silent: "Lee los registros de Hermes. Reiniciar el gateway puede volver a poner en marcha el planificador, pero no arregla un problema de permisos, de disco o de archivos."
+    check_logs: "Lee los registros de Hermes para averiguar por qué fallan las pasadas del planificador."
+    check_data: "Comprueba la versión de Hermes y que STETHO puede leer sus datos."
+    check_gateway: "Comprueba que el gateway de Hermes funciona y lee sus registros."
+  detail:
+    last_loop: "Último ciclo"
+    last_success: "Última pasada con éxito"
+    last_error: "Última pasada fallida"
+  value:
+    ago: "hace {age}"
+    error_value: "hace {age}: el error está en los registros de Hermes"
