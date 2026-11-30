@@ -217,6 +217,55 @@ def test_a_proxy_that_refuses_a_later_reading_of_the_state_is_named() -> None:
     assert outcome == Outcome("unverified", anomaly="proxy_denied", verified=False)
 
 
+class FailingLater(FakeDocker):
+    """Says that the command runs, then fails the next `count` readings of its state."""
+
+    def __init__(self, failure: Failure, count: int) -> None:
+        super().__init__(fixture("cron-pause-succeeded")[0], ExecState(True, None))
+        self.failure, self.count, self.readings = failure, count, 0
+
+    def inspect_exec(self, exec_id: str, seconds: float) -> ExecState:
+        self._call("inspect", exec_id, seconds)
+        self.readings += 1
+        if self.readings == 1:
+            return ExecState(True, None)
+        if self.readings <= 1 + self.count:
+            raise DockerError(self.failure)
+        return ExecState(False, 0)
+
+
+_PASSING = [item for item in Failure if item is not Failure.DENIED]
+
+
+@pytest.mark.parametrize("failure", _PASSING)
+def test_a_failed_reading_does_not_end_the_wait_for_a_running_command(failure: Failure) -> None:
+    docker, clock = FailingLater(failure, 2), Clock()
+    execution = Execution(docker, FakeProof(), clock.now, clock.monotonic, clock.sleep)
+    assert execution.run(ACTIONS["PAUSE_JOB"], JOB, ()).status == "done"
+    assert docker.names() == ["create", "run", *["inspect"] * 4]
+    assert docker.names().count("run") == 1
+
+
+@pytest.mark.parametrize("failure", _PASSING)
+def test_readings_that_fail_until_the_delay_ends_leave_the_command_unverified(
+    failure: Failure,
+) -> None:
+    docker, clock, proof = FailingLater(failure, 1000), Clock(), FakeProof()
+    execution = Execution(docker, proof, clock.now, clock.monotonic, clock.sleep)
+    outcome = execution.run(ACTIONS["PAUSE_JOB"], JOB, ())
+    assert outcome == Outcome("unverified", anomaly="action_unverified", verified=False)
+    assert sum(clock.pauses) == ACTIONS["PAUSE_JOB"].timeout_seconds
+    assert not proof.readings
+
+
+@pytest.mark.parametrize("failure", list(Failure))
+def test_a_first_reading_that_fails_is_not_tried_again(failure: Failure) -> None:
+    outcome, docker, _, clock = execute("PAUSE_JOB", state=failure)
+    assert outcome.status == "unverified"
+    assert docker.names().count("inspect") == 1
+    assert not clock.pauses
+
+
 def test_a_command_still_running_when_the_delay_ends_is_a_timeout() -> None:
     outcome, docker, proof, clock = execute("PAUSE_JOB", state=ExecState(True, None))
     assert outcome == Outcome("timeout", anomaly="action_timeout")
