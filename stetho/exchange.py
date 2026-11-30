@@ -32,6 +32,8 @@ _TIMESTAMP = re.compile(
 )
 _CODE = re.compile(r"[a-z][a-z0-9_]{0,127}")
 _ANOMALIES = frozenset(item.value for item in AnomalyCode)
+# Half of a Unicode pair: JSON can hold one, an answer cannot be encoded with it.
+_SURROGATE = re.compile(r"[\ud800-\udfff]")
 STATUSES = ("queued", "done", "refused", "failed", "timeout", "unexpected", "unverified")
 _RESULT_FIELDS = frozenset(
     {
@@ -131,6 +133,12 @@ def write_prescription(folder: Path, prescription: Mapping[str, object]) -> None
         temporary.unlink(missing_ok=True)
 
 
+def _is_excerpt(value: object) -> bool:
+    return value is None or (
+        isinstance(value, str) and len(value) <= _MAX_EXCERPT and not _SURROGATE.search(value)
+    )
+
+
 def _is_result(value: object) -> bool:
     if not isinstance(value, dict) or set(value) != _RESULT_FIELDS:
         return False
@@ -141,7 +149,7 @@ def _is_result(value: object) -> bool:
         and value["status"] in STATUSES
         and (reason is None or _matches(_CODE, reason))
         and (code is None or (isinstance(code, int) and not isinstance(code, bool)))
-        and (excerpt is None or (isinstance(excerpt, str) and len(excerpt) <= _MAX_EXCERPT))
+        and _is_excerpt(excerpt)
         and (anomaly is None or (isinstance(anomaly, str) and anomaly in _ANOMALIES))
         and all(value[k] is None or _moment(value[k]) for k in ("started_at", "finished_at"))
         and (value["verified"] is None or isinstance(value["verified"], bool))
@@ -167,6 +175,8 @@ def read_result(results_dir: Path, rx_id: str) -> Document | None:
     try:
         result = _read_json(results_dir / f"{rx_id}.json", _MAX_RESULT_BYTES)
     except FileNotFoundError:
+        if not results_dir.is_dir():
+            raise UnreadableError from None  # the folder is gone, not only the answer
         return None
     if not isinstance(result, dict) or not _is_result(result) or result["rx_id"] != rx_id:
         raise UnreadableError

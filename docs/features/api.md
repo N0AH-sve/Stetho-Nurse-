@@ -133,8 +133,10 @@ These are the cases where the page shows no button.
 - **Limits.** After a restart of STETHO, or after 2 h 10 min, a request without result gives 404,
   even if its action still runs; its result is given once written. At most 1000 requests wait:
   beyond, those already answered are forgotten, then new requests get 503.
-- A result or a log that cannot be read, or that is not exactly as in the contract, gives 503 and
-  is never passed on. **A missing log gives 503 too:** it is not an empty one. While the state of
+- A result that has been read is no longer followed: if NURSE then removes it, the answer is 404,
+  never `queued` again.
+- A results folder that is missing, or a result or a log that cannot be read, or that is not
+  exactly as in the contract, gives 503 and is never passed on. **A missing log gives 503 too:** it is not an empty one. While the state of
   NURSE is unusable, its log is not updated, and STETHO gives the old one.
 
 ## Security
@@ -166,7 +168,8 @@ There is no redirection for a trailing slash.
   `Referrer-Policy: no-referrer`, `Cache-Control: no-store`,
   `Cross-Origin-Resource-Policy: same-origin` and `Cross-Origin-Opener-Policy: same-origin`.
   CORS headers are removed. No header names the server software.
-- **Proxy.** `X-Forwarded-*` headers are ignored.
+- **Proxy.** `X-Forwarded-*` headers are ignored, except one that `auth.requester_header`
+  names explicitly, such as `X-Forwarded-User`: it then only gives the [requester](#who-asks).
 - **Log.** Accesses are not logged. A failed authentication writes one line, without user name,
   password, address or path; a request without credentials writes nothing. **Limits:** attempts
   are not slowed down or blocked, their origin is unknown, and many of them fill the log.

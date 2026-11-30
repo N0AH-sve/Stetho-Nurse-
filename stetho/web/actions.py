@@ -11,7 +11,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
 from starlette.concurrency import run_in_threadpool
-from starlette.requests import Request
+from starlette.requests import ClientDisconnect, Request
 from starlette.responses import JSONResponse, Response
 
 from stetho import exchange
@@ -197,7 +197,10 @@ class ActionRoutes:
             return self._error(403, "requester_unknown")
         if not _is_json(request):
             return self._error(415, "unsupported_media_type")
-        body = await _body(request)
+        try:
+            body = await _body(request)
+        except ClientDisconnect:  # nobody reads the answer, and it is no error of STETHO
+            return self._error(400, "invalid_request")
         if body is None:
             return self._error(413, "payload_too_large")
         asked = parse_request(body)
@@ -249,6 +252,8 @@ class ActionRoutes:
         except (exchange.UnreadableError, OSError):
             return self._unavailable()
         if found is not None:
+            # Answered: should NURSE remove the result, it must not look queued again.
+            self._queued.remove(rx_id)
             return JSONResponse(found)
         if not waiting:
             return self._error(404, "not_found")

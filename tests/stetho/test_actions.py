@@ -127,6 +127,8 @@ class Site:
         sent: list[Any] = []
 
         async def receive() -> dict[str, Any]:
+            if not chunks:
+                return {"type": "http.disconnect"}
             chunk = chunks.pop(0)
             return {"type": "http.request", "body": chunk, "more_body": bool(chunks)}
 
@@ -501,6 +503,32 @@ def test_a_request_that_fails_to_be_written_leaves_nothing(
     refused(site, site.submit(token=token), 503, "actions_unavailable")
 
 
+def test_a_request_that_could_not_be_written_is_not_followed(
+    site: Site, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(exchange, "new_identifier", lambda: "rx-made-up")
+    site.prescriptions.rmdir()
+    site.submit()
+
+    assert site.get(f"{SUBMIT}/rx-made-up").outcome == (404, "not_found")
+
+
+def test_a_client_that_leaves_during_the_body_writes_nothing_and_no_error(
+    site: Site, caplog: pytest.LogCaptureFixture
+) -> None:
+    token = site.token()
+    with caplog.at_level(logging.ERROR):
+        answer = site.submit([], token=token)  # no piece of the body arrives
+
+    refused(site, answer, 400, "invalid_request")
+    assert caplog.text == ""
+
+
+@pytest.mark.parametrize("path", [f"{SUBMIT}\n", "/api/v1/csrf-token/x"])
+def test_a_path_that_only_looks_like_a_route_is_not_found(site: Site, path: str) -> None:
+    assert site.get(path).outcome == (404, "not_found")
+
+
 def test_too_many_waiting_requests_are_refused_until_some_are_answered(
     site: Site, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -577,6 +605,43 @@ def test_a_restart_of_stetho_forgets_the_waiting_requests(site: Site) -> None:
     assert site.get(f"{SUBMIT}/{rx_id}").outcome == (404, "not_found")
 
 
+def test_a_result_already_given_never_looks_queued_again(site: Site) -> None:
+    rx_id = site.submit().json["rx_id"]
+    path = site.results / f"{rx_id}.json"
+    path.write_text(json.dumps(result(rx_id)))
+    assert site.get(f"{SUBMIT}/{rx_id}").json["status"] == "done"
+
+    path.unlink()  # NURSE removes old results
+
+    assert site.get(f"{SUBMIT}/{rx_id}").outcome == (404, "not_found")
+
+
+def test_the_memory_is_asked_before_the_result_is_read(
+    site: Site, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rx_id = site.submit().json["rx_id"]
+    read = exchange.read_result
+
+    def read_then_forget(folder: Path, identifier: str) -> exchange.Document | None:
+        found = read(folder, identifier)
+        # As when an answer arrives just after the reading, and the request is then forgotten.
+        site.seconds += actions.QUEUED_SECONDS
+        return found
+
+    monkeypatch.setattr(exchange, "read_result", read_then_forget)
+
+    assert site.get(f"{SUBMIT}/{rx_id}").json["status"] == "queued"
+
+
+@pytest.mark.parametrize("waiting", [True, False])
+def test_a_results_folder_that_is_gone_is_not_a_missing_result(site: Site, waiting: bool) -> None:
+    rx_id = site.submit().json["rx_id"] if waiting else "rx-1"
+    (site.results / "_catalogue.json").unlink()
+    site.results.rmdir()
+
+    assert site.get(f"{SUBMIT}/{rx_id}").outcome == (503, "actions_unavailable")
+
+
 @pytest.mark.parametrize(
     "rx_id", ["absent", "_log", "_catalogue", ".hidden", "-x", "a" * 65, "rx-1\n", "a b"]
 )
@@ -596,6 +661,8 @@ def test_an_unknown_or_malformed_identifier_is_not_found(site: Site, rx_id: str)
         {"exit_code": "0"},
         {"exit_code": True},
         {"output_excerpt": "a" * 2049},
+        {"output_excerpt": "\ud800"},
+        {"output_excerpt": "a\udfff"},
         {"anomaly": "made_up"},
         {"anomaly": []},
         {"started_at": "today"},
@@ -669,6 +736,7 @@ def test_the_log_of_nurse_is_given(site: Site) -> None:
         json.dumps([entry(prescription=asked(target="--help"))]),
         json.dumps([entry(prescription=asked(created_at="now"))]),
         json.dumps([{"prescription": None, "result": None}]),
+        json.dumps([{"prescription": None, "result": result(output_excerpt="\ud800")}]),
     ],
 )
 def test_a_log_that_is_absent_or_wrong_is_not_an_empty_one(site: Site, content: str | None) -> None:

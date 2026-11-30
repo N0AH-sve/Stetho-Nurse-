@@ -282,7 +282,9 @@ components:
           schema: { type: string }
       content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
     Forbidden:
-      description: Missing or wrong CSRF token, or request from another site.
+      description: >
+        Missing or wrong CSRF token, request from another origin, or missing or invalid
+        requester header.
       content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
     NotFound:
       description: Not found.
@@ -547,7 +549,9 @@ components:
           oneOf: [{ $ref: "#/components/schemas/ActionTarget" }, { type: "null" }]
         origin: { enum: [manual, auto] }
         requested_by:
-          description: No control character. Where the name comes from is still to be settled.
+          description: >
+            No control character. The account named by the reverse proxy in the configured
+            header, or shared when the installation configures none.
           type: string
           minLength: 1
           maxLength: 64
