@@ -5,10 +5,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
+from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, Response
 from starlette.routing import Route
 
+from stetho import exchange
 from stetho.anomalies import AnomalyCode
 from stetho.config import Config
 from stetho.i18n import Translator
@@ -32,6 +34,42 @@ TEMPLATES_DIR = Path(__file__).parent / "templates"
 STATIC_DIR = Path(__file__).parent / "static"
 # The only files served, read once at startup.
 _STATIC_TYPES = {"page.css": "text/css", "page.js": "text/javascript"}
+
+# What the script may say about a request, and why NURSE may refuse one.
+_OUTCOMES = (
+    "sending",
+    "queued",
+    "done",
+    "refused",
+    "failed",
+    "timeout",
+    "unexpected",
+    "unverified",
+    "lost",
+    "unknown",
+    "unreadable",
+    "withdrawn",
+    "not_sent",
+)
+_REFUSAL_REASONS = (
+    "invalid_request",
+    "expired",
+    "duplicate",
+    "unknown_action",
+    "auto_disabled",
+    "busy",
+    "invalid_target",
+    "state_unreadable",
+    "target_not_found",
+    "not_relevant",
+    "too_soon",
+    "rate_limited",
+    "execution_disabled",
+    "docker_unreachable",
+    "docker_failed",
+    "proxy_denied",
+    "other",
+)
 
 type Handler = Callable[[Request], Awaitable[Response]]
 
@@ -94,11 +132,15 @@ def build_routes(config: Config, translator: Translator, store: ReportStore) -> 
         return checked
 
     async def page(_request: Request) -> Response:
+        now = _now()
+        catalogue = await run_in_threadpool(exchange.read_catalogue, config.paths.results_dir, now)
         return HTMLResponse(
             status_page.render(
                 language=config.language.value,
                 t=translator.text,
-                page=build_page(current(), _now(), translator, config.timezone),
+                outcomes=_OUTCOMES,
+                reasons=_REFUSAL_REASONS,
+                page=build_page(current(), now, translator, config.timezone, catalogue),
             )
         )
 

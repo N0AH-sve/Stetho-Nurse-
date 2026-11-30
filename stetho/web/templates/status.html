@@ -9,7 +9,21 @@
 </head>
 <body>
 <p id="refresh-failed" class="notice" role="alert" hidden>{{ t("page.refresh_failed") }}</p>
-<noscript><p class="notice">{{ t("page.no_script") }}</p></noscript>
+<p id="script-missing" class="notice">{{ t("page.no_script") }}</p>
+{% macro actions(key) %}
+{% if key in page.buttons %}
+<div class="actions" data-actions hidden>
+{% for button in page.buttons[key] %}
+<p><button type="button" data-action="{{ button.action }}" data-focus="{{ button.key }}" data-label="{{ button.label }}" data-subject="{{ button.subject }}"{% if button.restart %} data-restart{% endif %}{% if button.wait %} data-wait="{{ button.wait }}" disabled{% endif %}>{{ button.label }}</button>
+{% if button.wait %}<span class="wait">{{ t("page.action.wait") }} <span data-countdown>{{ button.wait }}</span> s</span>{% endif %}</p>
+{% endfor %}
+</div>
+{% endif %}
+{% endmacro %}
+<section id="requests" class="empty">
+<h2 hidden>{{ t("page.action.requests") }}</h2>
+<ul aria-live="polite"></ul>
+</section>
 <main id="content" data-stetho-page>
 <header class="banner status-{{ page.status }}">
 <h1>{{ page.summary }}</h1>
@@ -50,6 +64,7 @@
 <p class="group">{{ sensor.group }}</p>
 <p>{{ sensor.summary }}</p>
 {% if sensor.advice %}<p class="advice"><strong>{{ t("page.column.advice") }}</strong> {{ sensor.advice }}</p>{% endif %}
+{{ actions(sensor.id) }}
 {% if sensor.details or sensor["items"] %}
 <details data-key="sensor-{{ sensor.id }}">
 <summary>{{ t("page.details") }}</summary>
@@ -62,6 +77,7 @@
 <p>{{ item.summary }}</p>
 {% if item.advice %}<p class="advice"><strong>{{ t("page.column.advice") }}</strong> {{ item.advice }}</p>{% endif %}
 {% if item.details %}<dl>{% for detail in item.details %}<dt>{{ detail.label }}</dt><dd>{{ detail.value }}</dd>{% endfor %}</dl>{% endif %}
+{{ actions(sensor.id ~ "/" ~ item.id) }}
 </div>
 {% endfor %}
 </details>
@@ -97,5 +113,25 @@
 </section>
 {% endif %}
 </main>
+
+<dialog id="confirm" aria-labelledby="confirm-title" aria-describedby="confirm-description">
+<h2 id="confirm-title"></h2>
+<div id="confirm-description">
+<p>{{ t("page.action.subject") }} <strong data-confirm-subject></strong></p>
+<p data-confirm-restart>{{ t("page.action.confirm_restart") }}</p>
+<p>{{ t("page.action.confirm") }}</p>
+</div>
+<p class="choices"><button type="button" data-cancel autofocus>{{ t("page.action.cancel") }}</button>
+<button type="button" data-run>{{ t("page.action.run") }}</button></p>
+</dialog>
+
+<dl id="texts" hidden>
+<dt>outdated</dt><dd data-text="outdated">{{ t("banner.stale") }}</dd>
+<dt>unknown</dt><dd data-text="unknown-status">{{ t("status.unknown") }}</dd>
+{% for outcome in outcomes %}<dt>{{ outcome }}</dt><dd data-text="outcome-{{ outcome }}">{{ t("page.action.outcome." ~ outcome) }}</dd>
+{% endfor %}
+{% for reason in reasons %}<dt>{{ reason }}</dt><dd data-text="reason-{{ reason }}">{{ t("page.action.reason." ~ reason) }}</dd>
+{% endfor %}
+</dl>
 </body>
 </html>

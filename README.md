@@ -5,9 +5,9 @@ whether it works, get an alert when it breaks, and repair it with predefined act
 itself is neither modified nor upgraded, and no LLM is involved.
 
 > **Status: early development.** STETHO checks the `gateway` and `platforms` modules periodically
-> and shows their state on a read-only status page and through an API. Through that API, STETHO
-> can ask NURSE for an action; NURSE runs it only if its actions are enabled, which is off by
-> default. The page has no button yet. The other modules and the alerts do not exist yet, and nothing has been tried on a real Hermes
+> and shows their state on a status page and through an API. Both can ask NURSE for an action,
+> the page with buttons; NURSE runs it only if its actions are enabled, which is off by default.
+> The other modules and the alerts do not exist yet, and nothing has been tried on a real Hermes
 > installation.
 
 ## How it works

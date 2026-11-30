@@ -3,7 +3,8 @@
 > Status: NURSE receives [requests](#requests), [checks them in Hermes](#checks-in-hermes) and
 > [runs the manual ones](#running-an-action) when `manual_actions` is true, which is not the case
 > in the example. It publishes the [summary](#catalogue-summary) for the buttons. Automatic
-> actions and the buttons do not exist yet; STETHO can [ask for an action](api.md#actions). **Never
+> actions do not exist yet. STETHO can [ask for an action](api.md#actions), also with the
+> [buttons of its page](status-page.md#actions). **Never
 > tried against a real Docker, proxy or Hermes.**
 
 ## Purpose
@@ -431,19 +432,11 @@ Decided on 2026-11-27.
 ### Execution
 
 - **Manual actions first.** Automatic requests stay refused until the alerts exist.
-- **No button while `manual_actions` is false.**
 - **Catalogue.** The five actions, without `gateway start`. A restart without effect is
   `unverified`.
 - **Docker proxy.** `wollomatic/socket-proxy` with a pinned image. Reading the description of
   the container is not allowed unless it proves necessary. **Remaining risk:** path rules cannot
   limit the start of an `exec` to the Hermes container.
-
-### With the buttons
-
-- **NURSE present.** When the [summary](#catalogue-summary) is missing or older than 2 minutes,
-  no button is shown.
-- **Spacing of restarts.** The page shows the 120 s between two restarts with a
-  **countdown** until a restart may be asked again. NURSE stays the one that decides.
 
 ## Open points
 

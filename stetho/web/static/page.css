@@ -44,6 +44,23 @@ summary { cursor: pointer; }
 :focus-visible, th button:focus-visible { outline: 3px solid #1d4ed8; outline-offset: 2px; }
 .notice { background: var(--warn); color: #fff; border-radius: .5rem; padding: .75rem 1rem;
   font-weight: 600; }
+.actions p { margin: .75rem 0 0; display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; }
+.actions button, .choices button { font: inherit; padding: .4rem .9rem; border-radius: .35rem;
+  border: 1px solid var(--ink); background: var(--paper); color: var(--ink); cursor: pointer; }
+.actions button:disabled, .actions button[aria-disabled="true"] { color: var(--soft); border-color: var(--line); cursor: default; }
+.wait { color: var(--soft); font-size: .85rem; }
+/* An element with a display of its own must still hide. */
+[hidden] { display: none !important; }
+#requests { max-width: 70rem; margin: 0 auto 1.5rem; background: var(--paper);
+  border: 1px solid var(--line); border-radius: .5rem; padding: 1rem; }
+#requests ul { margin: 0; padding-left: 1.25rem; }
+/* Always there, so that a screen reader hears its first line, but not seen while empty. */
+#requests.empty { margin: 0; padding: 0; border: 0; background: none; }
+/* Room for the warning that stays at the top of the screen. */
+#requests li { scroll-margin-top: 6rem; }
+dialog { border: 1px solid var(--line); border-radius: .5rem; max-width: min(30rem, 100% - 2rem);
+  color: var(--ink); background: var(--paper); }
+.choices { display: flex; flex-wrap: wrap; gap: .75rem; justify-content: flex-end; }
 /* Data that can no longer be refreshed must not look healthy. */
 body.outdated .banner { background: var(--warn); }
 body.outdated .pill { background: var(--neutral); }
