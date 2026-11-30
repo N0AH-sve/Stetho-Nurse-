@@ -214,13 +214,23 @@ class Execution:
         return _unverified(state.exit_code)
 
     def _ended_state(self, exec_id: str, deadline: float) -> ExecState | Failure:
-        """The output ended: Docker may need a moment to say that the command did too."""
-        while isinstance(state := self._state(exec_id), ExecState) and state.running:
+        """The output ended: Docker may need a moment to say that the command did too.
+
+        Once the command was seen running, a failed reading does not end the wait.
+        """
+        running = False
+        while True:
+            state = self._state(exec_id)
+            if isinstance(state, ExecState):
+                if not state.running:
+                    return state
+                running = True
+            elif state is Failure.DENIED or not running:
+                return state
             left = deadline - self._monotonic()
             if left <= 0:
-                break
+                return state
             self._sleep(min(_POLL_SECONDS, left))
-        return state
 
     def _judge(self, run: _Run, exec_id: str, output: Output, deadline: float) -> Outcome:
         state = self._ended_state(exec_id, deadline)
