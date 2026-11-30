@@ -555,16 +555,17 @@ components:
         status: { enum: [queued, done, refused, failed, timeout, unexpected, unverified] }
         refusal_reason:
           description: >
-            A code: invalid_request, expired, duplicate, unknown_action, auto_disabled,
+            A code: invalid_request, expired, duplicate, unknown_action, auto_disabled, busy,
             invalid_target, state_unreadable, target_not_found, not_relevant, too_soon,
-            rate_limited or execution_disabled. More codes come with the execution of actions.
+            rate_limited or execution_disabled. After the start of an action, when Docker did
+            not run it: docker_unreachable, docker_failed or proxy_denied.
           type: [string, "null"]
           pattern: "^[a-z][a-z0-9_]{0,127}$"
         exit_code: { type: [integer, "null"] }
         output_excerpt:
           description: >
-            Start of the command output, with everything that looks like a key or a token
-            masked. It must hold no message content.
+            A known verdict of the command, rebuilt by NURSE, or nothing. No other text of a
+            command is kept, so it holds no message content.
           type: [string, "null"]
           maxLength: 2048
         anomaly:

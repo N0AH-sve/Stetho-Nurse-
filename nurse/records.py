@@ -45,8 +45,9 @@ LOG_NAME = "_log.json"
 _TEMPORARY = ".tmp-"
 LOCK_NAME = "lock"
 
-# The statuses that end a started action, and the fields of a result, as in the API.
-ENDED = frozenset({"done", "failed", "timeout", "unexpected", "unverified"})
+# The statuses that end a started action, and the fields of a result, as in the API. A started
+# action is `refused` when Docker did not run it.
+ENDED = frozenset({"done", "refused", "failed", "timeout", "unexpected", "unverified"})
 _RESULT_FIELDS = frozenset(
     {
         "rx_id",
@@ -419,11 +420,16 @@ def _read_result(path: Path) -> Entry | None:
 
 
 def _is_refusal(path: Path) -> bool:
+    """A refused request, as opposed to a started action that Docker did not run."""
     try:
         result = _read_result(path)
     except OSError:
         return False
-    return result is not None and result.get("status") == "refused"
+    return (
+        result is not None
+        and result.get("status") == "refused"
+        and result.get("started_at") is None
+    )
 
 
 def prune_results(
@@ -505,6 +511,8 @@ def _written_answer(results_dir: Path, rx_id: str) -> Entry | None:
         or result["rx_id"] != rx_id
         or not isinstance(result["status"], str)
         or result["status"] not in ENDED
+        # A refused request that was never started does not tell how this action ended.
+        or (result["status"] == "refused" and not isinstance(result["started_at"], str))
         or not isinstance(result["finished_at"], str)
     ):
         return None

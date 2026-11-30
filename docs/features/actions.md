@@ -1,9 +1,9 @@
 # Corrective actions (NURSE)
 
-> Status: the settings, the catalogue and the reception of [requests](#requests) are
-> implemented, as well as the [checks in Hermes](#checks-in-hermes). The
-> [Docker client](#docker-client), the [proofs of effect](#proofs-of-effect) and the
-> [execution](#execution) are written but not used yet. No command is run.
+> Status: NURSE receives [requests](#requests), [checks them in Hermes](#checks-in-hermes) and
+> [runs the manual ones](#running-an-action) when `manual_actions` is true, which is not the case
+> in the example. Automatic actions, the buttons and STETHO's side do not exist yet. **Never
+> tried against a real Docker, proxy or Hermes.**
 
 ## Purpose
 
@@ -39,6 +39,7 @@ quotes a value.
 | --- | --- |
 | `auto_actions` | True or false: the switch of all automatic actions |
 | `max_actions_per_hour` | 1 to 100, over all actions, whatever their origin |
+| `manual_actions` | True or false: the switch of the actions asked by a person. While false, nothing is run |
 | `hermes.container` | A Docker name: it becomes part of a path of the Docker API |
 | `docker.proxy_url` | `http://host:port` with a port above 0, nothing else: no socket, credentials, path or query |
 | Folders and catalogue | Absolute paths without `..` or a leading `//`. The data, prescription, result and log folders are separate, none inside another. The catalogue is neither inside one of them nor above it |
@@ -100,8 +101,8 @@ seen.
 
 ## Requests
 
-`python -m nurse --config <file>` checks the requests. **It runs no action yet:** a request
-that passes every check is refused with `execution_disabled`.
+`python -m nurse --config <file>` checks the requests and
+[runs the accepted ones](#running-an-action).
 
 The prescription folder is written by STETHO, the exposed service: everything in it is hostile.
 It is read every second, 20 files at most each time. Only names `<rx_id>.json` are considered;
@@ -125,14 +126,40 @@ The first check that fails gives the `refusal_reason`.
 | Created at most 5 minutes ago, and at most 1 minute ahead | `expired` |
 | The action is in the catalogue | `unknown_action` |
 | The request is not automatic: automatic actions come after the alerts | `auto_disabled` |
+| No action is running | `busy` |
 | A target only when the action has one, within [both limits](#catalogue) | `invalid_target` |
 | [Hermes allows it](#checks-in-hermes) | `state_unreadable`, `target_not_found` or `not_relevant` |
 | At least 120 s since the last restart, of either kind and any origin | `too_soon` |
 | Under the hourly limits of the action and in total | `rate_limited` |
-| An action may be run. **Not yet** | `execution_disabled` |
+| `manual_actions` is true | `execution_disabled` |
+| What the [proof](#proofs-of-effect) compares with can be noted | `state_unreadable` |
 
 **Limits** count the actions that were started, whatever their result, over the last 60
-minutes. A refused request does not count. Nothing is started yet, so only tests reach them.
+minutes. A refused request does not count.
+
+### Running an action
+
+- **Recorded first.** What the proof compares with is noted, then the action is saved as started.
+  If it cannot be saved, nothing runs. The request is then deleted, without any result: STETHO
+  has none until the action ends.
+- **One at a time, without queue.** The action runs in a thread of its own, so that requests are
+  still read: each one received meanwhile is refused with `busy`. A long rerun therefore blocks
+  an urgent restart too. The thread never touches the state: the main loop writes its result.
+- **Busy until written.** While the result cannot be written, or the state cannot be read, NURSE
+  tries again every second and stays busy.
+- **An unexpected error** during an action gives `unverified`: what was done is unknown. Only its
+  type is logged.
+- **A stop** of NURSE does not wait for the action. One that just ended keeps its result;
+  otherwise it is answered `unverified` at the [next start](#traces-and-interruptions).
+- **Refused by Docker.** A [result `refused`](#execution) after the start belongs to an action:
+  it counts in the hourly limits and in the 120 s between two restarts, it is kept with the
+  actions, and it has a `started_at`, unlike a refused request.
+- **While `manual_actions` is false,** NURSE builds nothing that could call Docker.
+
+**Limits.** After a `timeout`, a stop or a lost answer, a command may still run in Hermes while
+NURSE accepts the next action. If the disk fails while the start is being saved, the action may
+stay listed as waiting without having run: it is answered `unverified` at the next start. Tried
+against a fake Docker only.
 
 ### Checks in Hermes
 
@@ -175,7 +202,7 @@ unfinished after a crash blocks a rerun until Hermes clears it.
 | `log_dir/journal.jsonl` | One line per refused request: 5 files of 1 MiB at most |
 | `log_dir/started.json` | The identifiers of the actions, kept 8 days after they end, and longer while the state lists them. Written before the state at each action. Created at the first start. Unusable, or missing after it, it refuses everything |
 | `log_dir/initialized` | The marker of a completed first start, written after the two files above. Written again at startup if only it is lost |
-| `log_dir/actions.jsonl` | One line per ended action, with the same limit. A refusal never writes here |
+| `log_dir/actions.jsonl` | One line per ended action, with the same limit. A refused request never writes here |
 | `results_dir/<rx_id>.json` | The result, readable by the group. The first answer to an identifier is never replaced. Removed after 7 days. Above 1000, the oldest refusals are removed; the results of the actions in the log do not count |
 | `results_dir/_log.json` | The last 80 actions and the last 20 refused requests, the most recent first. No identifier can take this name |
 
@@ -227,13 +254,11 @@ leaves the requests waiting.
 - Once the interrupted actions are answered, a public log that cannot be written does not stop
   NURSE: the next request writes it again.
 
-No action is run yet: only tests record one.
-
 ## Docker client
 
 `nurse/docker.py` holds the [four calls](../hermes/commands.md#docker-api-calls) that NURSE needs:
 prepare a command, run it, read how it ended and restart the container. It reads no container
-description. **Nothing uses it yet.**
+description.
 
 - **The configured container only,** without API version in the paths. A command is always
   prepared with `Privileged` false, without terminal or input, for the user of the catalogue.
@@ -264,7 +289,6 @@ proxy passes the output of a command this way is **unverified**.
 `nurse/proof.py` tells whether Hermes shows the effect of an action, since an exit code
 [proves nothing](../hermes/commands.md#summary). It notes something before the action, then
 compares. It reads like the [checks in Hermes](#checks-in-hermes), without selecting any content.
-**Nothing uses it yet.**
 
 When nothing can be noted, no effect could be proven: the action must not be run. What cannot be
 read afterwards proves nothing, and may be read again. Dates are compared with the moment NURSE
@@ -305,8 +329,8 @@ are taken to agree, which holds for containers of one server.
 ## Execution
 
 `nurse/execution.py` runs one action through the [Docker client](#docker-client) and tells how it
-ended. It runs it once and never tries again. **Nothing uses it yet.** The checks of the request,
-the note taken for the [proof](#proofs-of-effect) and the record of the start come before it.
+ended. It runs it once and never tries again. The checks of the request, the note taken for the
+[proof](#proofs-of-effect) and the record of the start come [before it](#running-an-action).
 
 A command is judged in this order. The first line that applies wins.
 
@@ -356,19 +380,9 @@ Decided on 2026-11-27.
 ### Execution
 
 - **Manual actions first.** Automatic requests stay refused until the alerts exist.
-- **Switch for manual actions.** A required setting of NURSE, `manual_actions`, false in the
-  example. While it is false, a request that passes every check is refused with
-  `execution_disabled`, and STETHO shows no button.
-- **One action at a time.** A request received during an action is refused with `busy`, without
-  queue. **Limit:** a long rerun also blocks an urgent restart.
+- **No button while `manual_actions` is false.**
 - **Catalogue.** The five actions, without `gateway start`. A restart without effect is
   `unverified`.
-- **A refusal after the start.** A result `refused` by Docker belongs to an action recorded as
-  started: it counts in the hourly limits and in the 120 s between two restarts. Decided on
-  2026-11-30.
-- **Long rerun.** Waited for 30 minutes at most, then `timeout`, never retried: the command may
-  go on, since Docker offers no call to stop it.
-- **Total cap.** 7 actions per hour by default.
 - **Docker proxy.** `wollomatic/socket-proxy` with a pinned image. Reading the description of
   the container is not allowed unless it proves necessary. **Remaining risk:** path rules cannot
   limit the start of an `exec` to the Hermes container.

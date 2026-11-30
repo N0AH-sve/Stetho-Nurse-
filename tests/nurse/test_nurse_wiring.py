@@ -1,0 +1,399 @@
+"""From a request to its result, with a made-up Docker and Hermes."""
+
+import json
+import threading
+from collections.abc import Callable
+from dataclasses import replace
+from datetime import timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+from test_nurse_reception import (
+    ACTIONS,
+    NOW,
+    allow,
+    check_schema,
+    drop,
+    journal,
+    log,
+    request,
+    result,
+    settings,
+)
+
+from nurse import __main__ as program
+from nurse import reception as reception_module
+from nurse import records
+from nurse.execution import Outcome
+from nurse.proof import Before
+from nurse.reception import Reception
+from nurse.records import load_state
+from nurse.runner import Runner
+from nurse.settings import Action
+
+DONE = Outcome("done", exit_code=0, output_excerpt="Ran now: succeeded.", verified=True)
+
+
+class Hermes:
+    def __init__(self, before: Before | None = ("noted",)) -> None:
+        self.before = before
+
+    def note(self, action: Action, target: str | None) -> Before | None:  # noqa: ARG002  # protocol
+        return self.before
+
+
+class Execution:
+    def __init__(self, outcome: Outcome | Exception = DONE) -> None:
+        self.outcome = outcome
+        self.runs: list[tuple[str, str | None, Before]] = []
+        self.seen: Callable[[], None] = lambda: None
+
+    def run(self, action: Action, target: str | None, before: Before) -> Outcome:
+        self.runs.append((action.code, target, before))
+        self.seen()
+        if isinstance(self.outcome, Exception):
+            raise self.outcome
+        return self.outcome
+
+
+class Nurse:
+    """An action runs only when `finish` is called."""
+
+    def __init__(
+        self,
+        tmp_path: Path,
+        execution: Execution | None = None,
+        hermes: Hermes | None = None,
+        enabled: bool = True,
+    ) -> None:
+        self.path = tmp_path
+        self.moment = NOW
+        self.execution = execution or Execution()
+        self.waiting: list[Callable[[], None]] = []
+        self.settings = replace(settings(tmp_path), manual_actions=enabled)
+        records.create_state_files(self.settings.log_dir, load_state(self.settings.log_dir))
+        runner = Runner(
+            hermes or Hermes(), self.execution, lambda: self.moment, self.waiting.append
+        )
+        self.reception = Reception(
+            self.settings, ACTIONS, lambda: self.moment, check_hermes=allow, runner=runner
+        )
+
+    def send(self, rx_id: str = "rx-1", **changes: object) -> None:
+        drop(self.path, request(rx_id, **changes), f"{rx_id}.json")
+        self.reception.run_once()
+
+    def finish(self) -> None:
+        self.waiting.pop(0)()
+        self.reception.run_once()
+
+    def state(self) -> records.State:
+        return load_state(self.settings.log_dir)
+
+
+def has_result(tmp_path: Path, rx_id: str = "rx-1") -> bool:
+    return (tmp_path / "results" / f"{rx_id}.json").exists()
+
+
+def test_an_accepted_request_is_recorded_run_once_and_answered(tmp_path: Path) -> None:
+    nurse = Nurse(tmp_path)
+    nurse.send()
+
+    state = nurse.state()
+    assert list(state.pending) == ["rx-1"]
+    assert [(item.action, item.origin, item.restart) for item in state.launches] == [
+        ("RERUN_JOB", "manual", False)
+    ]
+    assert not has_result(tmp_path)
+    assert not (tmp_path / "prescriptions" / "rx-1.json").exists()
+    assert not nurse.execution.runs
+
+    nurse.moment = NOW + timedelta(seconds=40)
+    nurse.finish()
+
+    assert nurse.execution.runs == [("RERUN_JOB", "111111111111", ("noted",))]
+    assert result(tmp_path) == {
+        "rx_id": "rx-1",
+        "status": "done",
+        "refusal_reason": None,
+        "exit_code": 0,
+        "output_excerpt": "Ran now: succeeded.",
+        "anomaly": None,
+        "started_at": "2026-01-15T12:00:00Z",
+        "finished_at": "2026-01-15T12:00:40Z",
+        "verified": True,
+    }
+    check_schema("PrescriptionResult", result(tmp_path))
+    check_schema("ActionLogEntry", log(tmp_path)[0])
+    assert (nurse.state().pending, len(nurse.state().actions)) == ({}, 1)
+    assert len((tmp_path / "log" / "actions.jsonl").read_text().splitlines()) == 1
+    assert not (tmp_path / "log" / "journal.jsonl").exists()
+
+
+def test_the_start_is_saved_before_anything_runs(tmp_path: Path) -> None:
+    nurse = Nurse(tmp_path)
+    saved: list[list[str]] = []
+    nurse.execution.seen = lambda: saved.append(list(nurse.state().pending))
+    nurse.send()
+    nurse.finish()
+    assert saved == [["rx-1"]]
+
+
+def test_a_restart_is_recorded_as_one(tmp_path: Path) -> None:
+    nurse = Nurse(tmp_path)
+    nurse.send(action="RESTART_CONTAINER", target=None)
+    assert [item.restart for item in nurse.state().launches] == [True]
+
+
+def test_nothing_runs_while_manual_actions_are_off(tmp_path: Path) -> None:
+    nurse = Nurse(tmp_path, enabled=False)
+    nurse.send()
+    assert result(tmp_path)["refusal_reason"] == "execution_disabled"
+    assert not nurse.waiting
+    assert not nurse.state().launches
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {},
+        {"action": "RESTART_GATEWAY", "target": None},
+        {"target": "abc"},  # a target that does not fit the action
+    ],
+)
+def test_a_request_received_during_an_action_is_refused_and_forgotten(
+    tmp_path: Path, changes: dict[str, object]
+) -> None:
+    nurse = Nurse(tmp_path)
+    nurse.send()
+    nurse.send("rx-2", **changes)
+
+    assert result(tmp_path, "rx-2")["refusal_reason"] == "busy"
+    assert len(nurse.waiting) == 1
+    nurse.finish()
+    assert len(nurse.execution.runs) == 1  # no queue
+    assert result(tmp_path, "rx-2")["status"] == "refused"
+
+
+def test_two_requests_of_the_same_pass_run_one_action(tmp_path: Path) -> None:
+    nurse = Nurse(tmp_path)
+    drop(tmp_path, request("rx-1"), "rx-1.json")
+    drop(tmp_path, request("rx-2"), "rx-2.json")
+    nurse.reception.run_once()
+    assert len(nurse.waiting) == 1
+    assert result(tmp_path, "rx-2")["refusal_reason"] == "busy"
+
+
+def test_another_action_may_run_once_the_first_is_answered(tmp_path: Path) -> None:
+    nurse = Nurse(tmp_path)
+    nurse.send()
+    nurse.finish()
+    nurse.send("rx-2")
+    assert list(nurse.state().pending) == ["rx-2"]
+
+
+@pytest.mark.parametrize("during", [True, False])
+def test_a_replay_of_an_action_never_runs_or_replaces_its_result(
+    tmp_path: Path, during: bool
+) -> None:
+    nurse = Nurse(tmp_path)
+    nurse.send()
+    if not during:
+        nurse.finish()
+    nurse.send()
+    if during:
+        assert not has_result(tmp_path)
+        nurse.finish()
+    assert result(tmp_path)["status"] == "done"
+    assert not nurse.waiting
+    assert len(nurse.execution.runs) == 1
+    assert journal(tmp_path)[-1]["result"]["refusal_reason"] == "duplicate"
+
+
+def test_nothing_runs_when_no_effect_could_be_proven(tmp_path: Path) -> None:
+    nurse = Nurse(tmp_path, hermes=Hermes(before=None))
+    nurse.send()
+    assert result(tmp_path)["refusal_reason"] == "state_unreadable"
+    assert not nurse.waiting
+    assert not nurse.state().launches
+
+
+@pytest.mark.parametrize("failing", ["write_state", "write_started"])
+def test_nothing_runs_when_the_start_cannot_be_saved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failing: str
+) -> None:
+    nurse = Nurse(tmp_path)
+    original = records._write_atomically
+    name = records.STATE_NAME if failing == "write_state" else records.STARTED_NAME
+
+    def write(path: Path, value: object, mode: int) -> None:
+        if path.name == name:
+            raise OSError("made-up")
+        original(path, value, mode)
+
+    monkeypatch.setattr(records, "_write_atomically", write)
+    nurse.send()
+    assert not nurse.waiting
+    assert not has_result(tmp_path)
+
+
+def test_a_refusal_by_docker_ends_the_action_and_counts(tmp_path: Path) -> None:
+    refused = Outcome("refused", refusal_reason="proxy_denied", anomaly="proxy_denied")
+    nurse = Nurse(tmp_path, Execution(refused))
+    nurse.send(action="RESTART_CONTAINER", target=None)
+    nurse.finish()
+
+    assert result(tmp_path)["refusal_reason"] == "proxy_denied"
+    assert result(tmp_path)["started_at"] == "2026-01-15T12:00:00Z"
+    check_schema("PrescriptionResult", result(tmp_path))
+    state = nurse.state()
+    assert (len(state.actions), state.recent, len(state.launches)) == (1, [], 1)
+    nurse.send("rx-2", action="RESTART_CONTAINER", target=None)
+    assert result(tmp_path, "rx-2")["refusal_reason"] == "too_soon"
+
+
+def test_an_error_during_an_action_is_unverified_without_its_message(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    nurse = Nurse(tmp_path, Execution(ValueError("MADE-UP content")))
+    nurse.send()
+    nurse.finish()
+    assert (result(tmp_path)["status"], result(tmp_path)["anomaly"]) == (
+        "unverified",
+        "action_unverified",
+    )
+    assert "MADE-UP" not in caplog.text + json.dumps(result(tmp_path))
+
+
+def test_nurse_stays_busy_until_the_end_is_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    nurse = Nurse(tmp_path)
+    nurse.send()
+    finish_action = records.finish_action
+
+    def fail(*_: object) -> None:
+        raise OSError("made-up")
+
+    monkeypatch.setattr(reception_module, "finish_action", fail)
+    nurse.finish()
+    nurse.reception.run_once()
+    assert not has_result(tmp_path)
+    assert caplog.text.count("cannot be written") == 1
+    nurse.send("rx-2")
+    assert result(tmp_path, "rx-2")["refusal_reason"] == "busy"
+
+    monkeypatch.setattr(reception_module, "finish_action", finish_action)
+    nurse.reception.run_once()
+    assert result(tmp_path)["status"] == "done"
+    nurse.send("rx-3")
+    assert list(nurse.state().pending) == ["rx-3"]
+
+
+def test_the_end_waits_for_a_state_that_can_be_read(tmp_path: Path) -> None:
+    nurse = Nurse(tmp_path)
+    nurse.send()
+    path = tmp_path / "log" / "state.json"
+    good = path.read_bytes()
+    path.write_bytes(b"{")
+    nurse.finish()
+    assert not has_result(tmp_path)
+    path.write_bytes(good)
+    nurse.reception.run_once()
+    assert result(tmp_path)["status"] == "done"
+
+
+def test_an_action_gone_from_the_state_frees_nurse(tmp_path: Path) -> None:
+    nurse = Nurse(tmp_path)
+    path = tmp_path / "log" / "state.json"
+    older = path.read_bytes()
+    nurse.send()
+    path.write_bytes(older)  # restored from an older copy
+    nurse.finish()
+    assert not has_result(tmp_path)
+    nurse.send("rx-2")
+    assert list(nurse.state().pending) == ["rx-2"]
+
+
+def test_an_action_cut_by_a_stop_is_unverified_and_never_run_again(tmp_path: Path) -> None:
+    nurse = Nurse(tmp_path)
+    nurse.send()
+    again = Nurse(tmp_path)
+    again.reception.recover()
+    again.send()
+    assert result(tmp_path)["status"] == "unverified"
+    assert not again.waiting
+
+
+def test_a_real_thread_leaves_requests_received_meanwhile(tmp_path: Path) -> None:
+    release, ended = threading.Event(), threading.Event()
+    execution = Execution()
+
+    def wait() -> None:
+        assert release.wait(5)
+        ended.set()
+
+    execution.seen = wait
+    runner = Runner(Hermes(), execution)
+    configured = replace(settings(tmp_path), manual_actions=True)
+    records.create_state_files(configured.log_dir, load_state(configured.log_dir))
+    service = Reception(configured, ACTIONS, lambda: NOW, check_hermes=allow, runner=runner)
+    drop(tmp_path, request())
+    service.run_once()
+    drop(tmp_path, request("rx-2"), "rx-2.json")
+    service.run_once()
+    assert result(tmp_path, "rx-2")["refusal_reason"] == "busy"
+    release.set()
+    assert ended.wait(5)
+    for _ in range(500):
+        if runner.ended() is not None:
+            break
+        threading.Event().wait(0.01)
+    service.run_once()
+    assert result(tmp_path)["status"] == "done"
+
+
+def test_the_runner_refuses_a_second_action() -> None:
+    runner = Runner(Hermes(), Execution(), spawn=lambda _: None)
+    runner.start("rx-1", ACTIONS["PAUSE_JOB"], "111111111111", (), "made-up")
+    with pytest.raises(RuntimeError, match="already running"):
+        runner.start("rx-2", ACTIONS["PAUSE_JOB"], "111111111111", (), "made-up")
+
+
+def test_without_a_thread_the_action_is_answered_unverified() -> None:
+    def no_thread(_: Callable[[], None]) -> None:
+        raise RuntimeError("can't start new thread")
+
+    execution = Execution()
+    runner = Runner(Hermes(), execution, spawn=no_thread)
+    runner.start("rx-1", ACTIONS["PAUSE_JOB"], "111111111111", (), "made-up")
+    ended: Any = runner.ended()
+    assert ended["status"] == "unverified"
+    assert not execution.runs
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_the_program_calls_docker_only_when_actions_are_enabled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, enabled: bool
+) -> None:
+    configured = replace(settings(tmp_path), manual_actions=enabled)
+    built: list[object] = []
+    monkeypatch.setattr(program, "load_settings", lambda _: configured)
+    monkeypatch.setattr(program, "load_catalogue", lambda _: ACTIONS)
+    monkeypatch.setattr(program, "Docker", lambda *args: built.append(args))
+    monkeypatch.setattr("signal.signal", lambda *_: None)
+    stop = threading.Event()
+    stop.set()
+    assert program.main(["--config", "unused"], stop) == 0
+    assert built == ([(configured.proxy_url, configured.container)] if enabled else [])
+
+
+def test_a_stop_still_writes_the_action_that_ended(tmp_path: Path) -> None:
+    nurse = Nurse(tmp_path)
+    nurse.send()
+    nurse.waiting.pop(0)()
+    stop = threading.Event()
+    stop.set()
+    program.watch(nurse.reception, stop)
+    assert result(tmp_path)["status"] == "done"
