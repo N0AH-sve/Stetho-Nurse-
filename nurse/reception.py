@@ -12,6 +12,7 @@ import stat
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from nurse.records import (
     MAX_HANDLED,
@@ -168,6 +169,8 @@ class Reception:
         self._check_hermes = check_hermes
         self._runner = runner if settings.manual_actions else None
         self._unwritten = False  # the end of an action could not be written, said once
+        # What was recorded for the running action, to record it again if the state loses it.
+        self._started: tuple[dict[str, object], Launch, str] | None = None
         self._stuck: set[str] = set()  # files that could not be handled: not tried every second
         self._pruned_at: datetime | None = None
         self._full_of_stuck = False
@@ -192,7 +195,7 @@ class Reception:
         except OSError as error:
             _LOG.error("the public log cannot be written: %s", type(error).__name__)
 
-    def run_once(self) -> int:
+    def run_once(self, stopping: Callable[[], bool] = lambda: False) -> int:
         """Answers the action that ended, then some waiting requests. Returns their number."""
         self.collect()
         flags = os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC
@@ -204,6 +207,8 @@ class Reception:
                 # Without a state, the identifiers of the actions are read apart.
                 actions = self._load_actions() if state is None else frozenset()
                 for name in names:
+                    if stopping():
+                        break  # the requests left wait for the next start
                     self._handle(folder, name, state, actions)
         finally:
             os.close(folder)
@@ -218,22 +223,34 @@ class Reception:
         if state is None:
             return  # tried again at the next pass
         rx_id = result["rx_id"]
-        if rx_id in state.pending:
-            directories = self._settings.log_dir, self._settings.results_dir
-            try:
-                finish_action(*directories, state, result, int(self._clock().timestamp()))
-            except OSError as error:
-                if not self._unwritten:
-                    _LOG.error("the end of an action cannot be written: %s", type(error).__name__)
-                self._unwritten = True
-                if rx_id in state.pending:
-                    return
-        else:
-            # Answered before a later step failed, or gone with a restored copy of the state.
-            _LOG.warning("action %s is no longer waiting for its end", rx_id)
+        if not self._write_end(state, result):
+            return
         self._unwritten = False
+        self._started = None
         self._runner.written()
         _LOG.info("action %s ended: %s", rx_id, result["status"])
+
+    def _write_end(self, state: State, result: dict[str, Any]) -> bool:
+        """Whether the end of the action is recorded."""
+        rx_id = result["rx_id"]
+        directories = self._settings.log_dir, self._settings.results_dir
+        try:
+            if any(entry["result"]["rx_id"] == rx_id for entry in state.actions):
+                write_log(self._settings.results_dir, state.log())  # a later step had failed
+                return True
+            if rx_id not in state.pending and self._started is not None:
+                # A copy of the state older than the start was restored while the action ran:
+                # recorded again, with what protects it from a replay and counts in the limits.
+                _LOG.warning("action %s was gone from the state: recorded again", rx_id)
+                start_action(self._settings.log_dir, state, *self._started)
+            finish_action(*directories, state, result, int(self._clock().timestamp()))
+        except OSError as error:
+            if not self._unwritten:
+                _LOG.error("the end of an action cannot be written: %s", type(error).__name__)
+            self._unwritten = True
+            # Only the public log may be missing once the state lists the action as ended.
+            return any(entry["result"]["rx_id"] == rx_id for entry in state.actions)
+        return True
 
     def _load(self) -> State | None:
         try:
@@ -372,6 +389,7 @@ class Reception:
         started_at = timestamp(now)
         # Raises when it cannot be saved: nothing is then run.
         start_action(self._settings.log_dir, state, asdict(request), launch, started_at)
+        self._started = asdict(request), launch, started_at
         _LOG.info("action %s started: %s", request.rx_id, action.code)
         self._runner.start(request.rx_id, action, request.target, before, started_at)
         return None

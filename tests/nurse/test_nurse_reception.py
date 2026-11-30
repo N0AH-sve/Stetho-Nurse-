@@ -542,7 +542,7 @@ def test_program_handles_requests_until_stopped(
     stop = threading.Event()
     calls: list[int] = []
 
-    def fail_then_stop(_self: Reception) -> int:
+    def fail_then_stop(_self: Reception, _stopping: object) -> int:
         calls.append(1)
         if len(calls) == 3:
             stop.set()

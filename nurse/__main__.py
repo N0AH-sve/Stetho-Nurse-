@@ -38,7 +38,7 @@ def watch(reception: Reception, stop: threading.Event) -> None:
     failing = False
     while not stop.is_set():
         try:
-            reception.run_once()
+            reception.run_once(stop.is_set)
             failing = False
         except Exception as error:  # noqa: BLE001 - Python would print the message
             if not failing:  # said once, not every second

@@ -108,7 +108,8 @@ The prescription folder is written by STETHO, the exposed service: everything in
 It is read every second, 20 files at most each time. Only names `<rx_id>.json` are considered;
 other names and folders are left alone, so STETHO writes a request under a name starting with a
 dot and then renames it. A request is a regular file without link, of 4 KiB at most. It is
-deleted once handled: the private journal keeps its trace.
+deleted once handled: a refusal is traced in the private journal, and a started action in the
+state until it ends, then in the journal of the actions.
 
 **STETHO must make its requests readable** by the shared group, whatever its umask: NURSE treats a
 file it cannot read as invalid, and deletes it. The logs of the container need a size limit, since
@@ -140,17 +141,23 @@ minutes. A refused request does not count.
 ### Running an action
 
 - **Recorded first.** What the proof compares with is noted, then the action is saved as started.
-  If it cannot be saved, nothing runs. The request is then deleted, without any result: STETHO
-  has none until the action ends.
+  If it cannot be saved, nothing runs and the request is left in place, not tried again until
+  NURSE restarts or the file goes away. Once it is saved, the request is deleted without any
+  result: STETHO has none until the action ends.
 - **One at a time, without queue.** The action runs in a thread of its own, so that requests are
   still read: each one received meanwhile is refused with `busy`. A long rerun therefore blocks
   an urgent restart too. The thread never touches the state: the main loop writes its result.
 - **Busy until written.** While the result cannot be written, or the state cannot be read, NURSE
-  tries again every second and stays busy.
+  tries again every second and stays busy. A public log that alone cannot be written does not
+  keep it busy: a later refusal, ended action or start of NURSE writes it again.
+- **A state restored during an action.** If the restored copy is older than the start, NURSE
+  records the action again before writing its end, so that it still counts and cannot be
+  replayed.
 - **An unexpected error** during an action gives `unverified`: what was done is unknown. Only its
   type is logged.
 - **A stop** of NURSE does not wait for the action. One that just ended keeps its result;
-  otherwise it is answered `unverified` at the [next start](#traces-and-interruptions).
+  otherwise it is answered `unverified` at the [next start](#traces-and-interruptions). Once a
+  stop is asked, no other request is handled: those left wait for the next start.
 - **Refused by Docker.** A [result `refused`](#execution) after the start belongs to an action:
   it counts in the hourly limits and in the 120 s between two restarts, it is kept with the
   actions, and it has a `started_at`, unlike a refused request.
@@ -252,7 +259,7 @@ leaves the requests waiting.
 - A request that was only being refused when NURSE stopped is answered `duplicate`: nothing was
   run.
 - Once the interrupted actions are answered, a public log that cannot be written does not stop
-  NURSE: the next request writes it again.
+  NURSE: a later refusal or ended action writes it again.
 
 ## Docker client
 

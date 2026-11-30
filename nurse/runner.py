@@ -17,6 +17,8 @@ from nurse.settings import Action
 _LOG = logging.getLogger("nurse")
 
 Result = dict[str, Any]  # a result, as in the API
+# What was done is unknown.
+_UNKNOWN = Outcome("unverified", anomaly="action_unverified", verified=False)
 
 
 def timestamp(moment: datetime) -> str:
@@ -67,13 +69,7 @@ class Runner:
             raise RuntimeError("an action is already running")
         self._running = rx_id
 
-        def task() -> None:
-            try:
-                outcome = self._execution.run(action, target, before)
-            except Exception as error:  # noqa: BLE001 - NURSE must still answer
-                # The message could hold anything. What was done is unknown.
-                _LOG.error("action %s stopped on an error: %s", rx_id, type(error).__name__)
-                outcome = Outcome("unverified", anomaly="action_unverified", verified=False)
+        def end(outcome: Outcome) -> None:
             self._result = {
                 "rx_id": rx_id,
                 **asdict(outcome),
@@ -81,16 +77,22 @@ class Runner:
                 "finished_at": timestamp(self._clock()),
             }
 
+        def task() -> None:
+            outcome = _UNKNOWN
+            try:
+                outcome = self._execution.run(action, target, before)
+            except Exception as error:  # noqa: BLE001 - NURSE must still answer
+                # The message could hold anything.
+                _LOG.error("action %s stopped on an error: %s", rx_id, type(error).__name__)
+            finally:
+                end(outcome)  # whatever happened: without a result, NURSE would stay busy
+
         try:
             self._spawn(task)
-        except RuntimeError:
+        except Exception as error:  # noqa: BLE001 - the start is recorded: it needs an answer
             # No thread could be started: nothing runs.
-            self._result = {
-                "rx_id": rx_id,
-                **asdict(Outcome("unverified", anomaly="action_unverified", verified=False)),
-                "started_at": started_at,
-                "finished_at": timestamp(self._clock()),
-            }
+            _LOG.error("action %s could not be run: %s", rx_id, type(error).__name__)
+            end(_UNKNOWN)
 
     def ended(self) -> Result | None:
         """The result of an action that ended and is not written yet."""

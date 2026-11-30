@@ -25,6 +25,7 @@ from test_nurse_reception import (
 from nurse import __main__ as program
 from nurse import reception as reception_module
 from nurse import records
+from nurse import runner as runner_module
 from nurse.execution import Outcome
 from nurse.proof import Before
 from nurse.reception import Reception
@@ -77,7 +78,11 @@ class Nurse:
             hermes or Hermes(), self.execution, lambda: self.moment, self.waiting.append
         )
         self.reception = Reception(
-            self.settings, ACTIONS, lambda: self.moment, check_hermes=allow, runner=runner
+            self.settings,
+            ACTIONS,
+            lambda: self.moment,
+            check_hermes=allow,
+            runner=runner,
         )
 
     def send(self, rx_id: str = "rx-1", **changes: object) -> None:
@@ -234,8 +239,56 @@ def test_nothing_runs_when_the_start_cannot_be_saved(
 
     monkeypatch.setattr(records, "_write_atomically", write)
     nurse.send()
+    nurse.reception.run_once()
     assert not nurse.waiting
     assert not has_result(tmp_path)
+    assert (tmp_path / "prescriptions" / "rx-1.json").exists()
+
+    monkeypatch.setattr(records, "_write_atomically", original)
+    # After a restart, the request left in place is a replay if its identifier was saved.
+    again = Nurse(tmp_path)
+    again.reception.recover()
+    again.reception.run_once()
+    assert len(again.waiting) == (1 if failing == "write_started" else 0)
+    assert not nurse.execution.runs
+
+
+def test_a_failed_start_does_not_leave_nurse_busy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    nurse = Nurse(tmp_path)
+    start = reception_module.__dict__["start_action"]
+
+    def fail(*_: object) -> None:
+        raise OSError("made-up")
+
+    monkeypatch.setattr(reception_module, "start_action", fail)
+    nurse.send()
+    monkeypatch.setattr(reception_module, "start_action", start)
+    nurse.send("rx-2")
+    assert list(nurse.state().pending) == ["rx-2"]
+
+
+def test_a_start_saved_but_not_synced_runs_nothing_and_is_unverified_later(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    nurse = Nurse(tmp_path)
+    original = records._write_atomically
+
+    def write(path: Path, value: object, mode: int) -> None:
+        original(path, value, mode)
+        if path.name == records.STATE_NAME:
+            raise OSError("made-up")
+
+    monkeypatch.setattr(records, "_write_atomically", write)
+    nurse.send()
+    monkeypatch.setattr(records, "_write_atomically", original)
+    again = Nurse(tmp_path)
+    again.reception.recover()
+    again.reception.run_once()
+    assert not nurse.waiting
+    assert not again.waiting
+    assert result(tmp_path)["status"] == "unverified"
 
 
 def test_a_refusal_by_docker_ends_the_action_and_counts(tmp_path: Path) -> None:
@@ -304,16 +357,84 @@ def test_the_end_waits_for_a_state_that_can_be_read(tmp_path: Path) -> None:
     assert result(tmp_path)["status"] == "done"
 
 
-def test_an_action_gone_from_the_state_frees_nurse(tmp_path: Path) -> None:
+@pytest.mark.parametrize("identifiers_too", [True, False])
+def test_an_action_gone_from_a_restored_state_is_recorded_again(
+    tmp_path: Path, identifiers_too: bool
+) -> None:
     nurse = Nurse(tmp_path)
-    path = tmp_path / "log" / "state.json"
-    older = path.read_bytes()
+    names = ["state.json", "started.json"] if identifiers_too else ["state.json"]
+    older = {name: (tmp_path / "log" / name).read_bytes() for name in names}
     nurse.send()
-    path.write_bytes(older)  # restored from an older copy
+    for name, content in older.items():
+        (tmp_path / "log" / name).write_bytes(content)
     nurse.finish()
-    assert not has_result(tmp_path)
-    nurse.send("rx-2")
-    assert list(nurse.state().pending) == ["rx-2"]
+
+    assert result(tmp_path)["status"] == "done"
+    state = nurse.state()
+    assert (state.pending, len(state.actions), len(state.launches)) == ({}, 1, 1)
+    assert "rx-1" in state.known_actions()
+    assert len((tmp_path / "log" / "actions.jsonl").read_text().splitlines()) == 1
+    nurse.send()
+    assert not nurse.waiting
+    assert result(tmp_path)["status"] == "done"
+
+
+@pytest.mark.parametrize(
+    ("failing", "name", "stays_busy"),
+    [
+        ("result", "rx-1.json", True),
+        ("identifiers", "started.json", True),
+        ("state", "state.json", True),
+        ("public log", "_log.json", False),
+        ("journal", "actions.jsonl", True),
+        ("folder after the state", "state.json", False),
+    ],
+)
+def test_each_failed_write_of_the_end_keeps_one_trace_and_one_run(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    failing: str,
+    name: str,
+    stays_busy: bool,
+) -> None:
+    nurse = Nurse(tmp_path)
+    nurse.send()
+    write, append = records._write_atomically, records.append_journal
+
+    def failing_write(path: Path, value: object, mode: int) -> None:
+        if failing == "folder after the state" and path.name == name:
+            write(path, value, mode)
+            raise OSError("made-up")
+        if path.name == name:
+            raise OSError("made-up")
+        write(path, value, mode)
+
+    def failing_append(*args: Any, **kwargs: Any) -> None:
+        if failing == "journal":
+            raise OSError("made-up")
+        append(*args, **kwargs)
+
+    monkeypatch.setattr(records, "_write_atomically", failing_write)
+    monkeypatch.setattr(records, "append_journal", failing_append)
+    nurse.finish()
+    # Written on disk before the failure: the next pass finds the action ended.
+    if failing == "folder after the state":
+        nurse.reception.run_once()
+    drop(tmp_path, request("rx-2"), "rx-2.json")
+    if stays_busy:
+        nurse.reception.run_once()
+        assert not nurse.waiting
+    monkeypatch.setattr(records, "_write_atomically", write)
+    monkeypatch.setattr(records, "append_journal", append)
+    nurse.reception.run_once()
+    nurse.send("rx-3")
+
+    assert result(tmp_path)["status"] == "done"
+    lines = (tmp_path / "log" / "actions.jsonl").read_text().splitlines()
+    assert len(lines) == 1
+    assert len(nurse.execution.runs) == 1
+    assert [item["result"]["rx_id"] for item in nurse.state().actions] == ["rx-1"]
+    assert len(nurse.waiting) == 1  # NURSE is free again, for one action
 
 
 def test_an_action_cut_by_a_stop_is_unverified_and_never_run_again(tmp_path: Path) -> None:
@@ -327,15 +448,19 @@ def test_an_action_cut_by_a_stop_is_unverified_and_never_run_again(tmp_path: Pat
 
 
 def test_a_real_thread_leaves_requests_received_meanwhile(tmp_path: Path) -> None:
-    release, ended = threading.Event(), threading.Event()
+    release = threading.Event()
     execution = Execution()
+    threads: list[threading.Thread] = []
 
     def wait() -> None:
         assert release.wait(5)
-        ended.set()
+
+    def spawn(task: Callable[[], None]) -> None:
+        threads.append(threading.Thread(target=task, daemon=True))
+        threads[-1].start()
 
     execution.seen = wait
-    runner = Runner(Hermes(), execution)
+    runner = Runner(Hermes(), execution, spawn=spawn)
     configured = replace(settings(tmp_path), manual_actions=True)
     records.create_state_files(configured.log_dir, load_state(configured.log_dir))
     service = Reception(configured, ACTIONS, lambda: NOW, check_hermes=allow, runner=runner)
@@ -345,11 +470,7 @@ def test_a_real_thread_leaves_requests_received_meanwhile(tmp_path: Path) -> Non
     service.run_once()
     assert result(tmp_path, "rx-2")["refusal_reason"] == "busy"
     release.set()
-    assert ended.wait(5)
-    for _ in range(500):
-        if runner.ended() is not None:
-            break
-        threading.Event().wait(0.01)
+    threads[0].join(5)
     service.run_once()
     assert result(tmp_path)["status"] == "done"
 
@@ -361,9 +482,10 @@ def test_the_runner_refuses_a_second_action() -> None:
         runner.start("rx-2", ACTIONS["PAUSE_JOB"], "111111111111", (), "made-up")
 
 
-def test_without_a_thread_the_action_is_answered_unverified() -> None:
+@pytest.mark.parametrize("failure", [RuntimeError("made-up"), MemoryError()])
+def test_without_a_thread_the_action_is_answered_unverified(failure: Exception) -> None:
     def no_thread(_: Callable[[], None]) -> None:
-        raise RuntimeError("can't start new thread")
+        raise failure
 
     execution = Execution()
     runner = Runner(Hermes(), execution, spawn=no_thread)
@@ -371,6 +493,81 @@ def test_without_a_thread_the_action_is_answered_unverified() -> None:
     ended: Any = runner.ended()
     assert ended["status"] == "unverified"
     assert not execution.runs
+
+
+def test_no_action_starts_once_a_stop_is_asked(tmp_path: Path) -> None:
+    nurse = Nurse(tmp_path)
+    drop(tmp_path, request())
+    nurse.reception.run_once(lambda: True)
+    assert not nurse.waiting
+    assert not nurse.state().launches
+    assert (tmp_path / "prescriptions" / "rx-1.json").exists()
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_the_program_gives_the_runner_to_the_reception(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, enabled: bool
+) -> None:
+    configured = replace(settings(tmp_path), manual_actions=enabled)
+    monkeypatch.setattr(program, "load_settings", lambda _: configured)
+    monkeypatch.setattr(program, "load_catalogue", lambda _: ACTIONS)
+    monkeypatch.setattr("signal.signal", lambda *_: None)
+    given: dict[str, Any] = {}
+
+    class Recording(Reception):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            given.update(kwargs)
+            super().__init__(*args, **kwargs)
+
+    monkeypatch.setattr(program, "Reception", Recording)
+    stop = threading.Event()
+    stop.set()
+    assert program.main(["--config", "unused"], stop) == 0
+    assert isinstance(given["runner"], Runner) is enabled
+
+
+def test_the_loop_stops_taking_requests_once_a_stop_is_asked(tmp_path: Path) -> None:
+    nurse = Nurse(tmp_path)
+    drop(tmp_path, request())
+    stop = threading.Event()
+    original = nurse.reception.collect
+
+    def asked_during_the_pass() -> None:
+        original()
+        stop.set()
+
+    nurse.reception.collect = asked_during_the_pass  # type: ignore[method-assign]  # test hook
+    program.watch(nurse.reception, stop)
+    assert not nurse.waiting
+    assert (tmp_path / "prescriptions" / "rx-1.json").exists()
+
+
+def test_the_thread_of_an_action_does_not_delay_a_stop() -> None:
+    daemon: list[bool] = []
+    ended = threading.Event()
+
+    def task() -> None:
+        daemon.append(threading.current_thread().daemon)
+        ended.set()
+
+    runner_module._in_thread(task)
+    assert ended.wait(5)
+    assert daemon == [True]
+
+
+@pytest.mark.parametrize("error", [KeyboardInterrupt(), SystemExit()])
+def test_even_a_task_that_is_torn_down_leaves_a_result(error: BaseException) -> None:
+    class Torn(Execution):
+        def run(self, *_: object) -> Outcome:
+            raise error
+
+    tasks: list[Callable[[], None]] = []
+    runner = Runner(Hermes(), Torn(), spawn=tasks.append)
+    runner.start("rx-1", ACTIONS["PAUSE_JOB"], "111111111111", (), "made-up")
+    with pytest.raises(type(error)):
+        tasks[0]()
+    ended: Any = runner.ended()
+    assert ended["status"] == "unverified"
 
 
 @pytest.mark.parametrize("enabled", [True, False])
