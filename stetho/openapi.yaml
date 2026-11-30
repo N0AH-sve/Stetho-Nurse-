@@ -589,7 +589,9 @@ components:
           description: False while NURSE can run no action. The list is then empty.
           type: boolean
         restart_allowed_at:
-          description: Until then NURSE refuses a restart as too soon. Null when it does not.
+          description: >
+            Until then NURSE refuses a restart as too soon. Null when it does not. A past time
+            may stay until the file is written again: a restart is then no longer too soon.
           oneOf: [{ $ref: "#/components/schemas/Timestamp" }, { type: "null" }]
         actions:
           type: array

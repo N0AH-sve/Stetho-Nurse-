@@ -292,12 +292,15 @@ and readable by the group.
 - It says neither that an action is running nor that an hourly limit is reached: such a request
   is refused with `busy` or `rate_limited`.
 
-Decided on 2026-11-27 (summary, 30 s and 2 minutes, countdown) and 2026-11-30 (content when no
-action can be run, `restart_allowed_at`).
+Decided on 2026-11-27 (summary, 30 s and 2 minutes, countdown) and 2026-11-30 (empty list in the
+four cases above, `restart_allowed_at`).
 
 **Limits.** A stopped NURSE, or one that cannot start, leaves its last summary: STETHO may offer
 actions for up to 2 minutes. While the prescription folder cannot be read, no new summary is
-written. STETHO does not read it yet.
+written. Actions stay listed while the state can be read but not written, although none can then
+start, and while NURSE stays busy because the end of an action cannot be written. A
+`restart_allowed_at` in the past, which can stay up to 30 s, blocks nothing. STETHO does not read
+it yet.
 
 ## Docker client
 

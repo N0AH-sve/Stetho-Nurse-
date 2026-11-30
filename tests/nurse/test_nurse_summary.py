@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from test_nurse_reception import ACTIONS, EPOCH, NOW, answers, check_schema, settings
+from test_nurse_reception import ACTIONS, EPOCH, NOW, check_schema, result, settings
 from test_nurse_wiring import Nurse
 
 from nurse import reception as reception_module
@@ -223,17 +223,18 @@ def test_a_summary_that_cannot_be_written_stops_no_request(tmp_path: Path) -> No
     nurse.send()
     nurse.finish()
 
-    assert [path.name for path in answers(tmp_path) if path.name == "rx-1.json"] == ["rx-1.json"]
+    assert result(tmp_path)["status"] == "done"
 
 
+@pytest.mark.parametrize("age", [30 * 86400, 0], ids=["old", "newest"])
 def test_the_summary_is_never_pruned_nor_counted(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, age: int
 ) -> None:
     folder = settings(tmp_path).results_dir
     monkeypatch.setattr(records, "MAX_RESULTS", 1)
     records.write_summary(folder, {})
     (folder / "kept.json").write_text("{}")
-    os.utime(folder / "_catalogue.json", (EPOCH - 30 * 86400,) * 2)
+    os.utime(folder / "_catalogue.json", (EPOCH - age,) * 2)
     os.utime(folder / "kept.json", (EPOCH - 60,) * 2)
 
     records.prune_results(folder, NOW.timestamp())
