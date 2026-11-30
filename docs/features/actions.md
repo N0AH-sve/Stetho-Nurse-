@@ -2,7 +2,8 @@
 
 > Status: the settings, the catalogue and the reception of [requests](#requests) are
 > implemented, as well as the [checks in Hermes](#checks-in-hermes). The
-> [Docker client](#docker-client) is written but not used yet. No command is run.
+> [Docker client](#docker-client) and the [proofs of effect](#proofs-of-effect) are written but
+> not used yet. No command is run.
 
 ## Purpose
 
@@ -258,6 +259,44 @@ description. **Nothing uses it yet.**
 **Limits.** Tried against a fake server only, never against Docker or the proxy. Whether the
 proxy passes the output of a command this way is **unverified**.
 
+## Proofs of effect
+
+`nurse/proof.py` tells whether Hermes shows the effect of an action, since an exit code
+[proves nothing](../hermes/commands.md#summary). It notes something before the action, then
+compares. It reads like the [checks in Hermes](#checks-in-hermes), without selecting any content.
+**Nothing uses it yet.**
+
+When nothing can be noted, no effect could be proven: the action must not be run. What cannot be
+read afterwards proves nothing, and may be read again. Dates are compared with the moment NURSE
+started the action, on its own clock, never with the date of the request, which STETHO writes. A
+date more than 1 minute ahead proves nothing.
+
+| `verify` | Noted before | The effect is there when |
+| --- | --- | --- |
+| `gateway_restarted` | `pid` and `start_time` of `gateway_state.json` | All of the conditions below |
+| `job_ran` | The last row of `cron/executions.db` | A later row of the job, claimed since the start, is `completed`, and its delivery did not fail |
+| `job_paused` | The job is in `cron/jobs.json` | The job is there once, with `enabled` false |
+| `task_reclaimed` | The current attempt, not ended, on the active default board | That same attempt ended as `reclaimed` since the start |
+
+A restart is proven when:
+
+- `gateway_state.json` gives a `pid` and a `start_time`, of which at least one changed, since a
+  container may give the same `pid` again;
+- `gateway_state` is `running` or `degraded`, without a watchdog reason when `degraded`;
+- `updated_at` is a text later than the start: a
+  [command writes a number](../hermes/commands.md#the-cli-makes-the-state-file-look-alive);
+- `state/gateway.lifecycle.json` is `running`, for the same `pid`, with a `started_at` later
+  than the start.
+
+A delivery outcome that NURSE does not know proves nothing. A task may already be running again
+after a reclaim: only the noted attempt tells.
+
+**Limits.** Nothing was tried on a real installation, and the proofs rest on formats read in the
+source code. A run or a reclaim made by someone else during the action cannot be told from the
+one NURSE asked for. **Unverified:** whether Hermes writes the delivery outcome after the status
+`completed`; an empty outcome is accepted, so a delivery could fail after the proof. The dates of
+Hermes and the clock of NURSE are taken to agree, which holds for containers of one server.
+
 ## Decided, not implemented yet
 
 Decided on 2026-11-27.
@@ -272,8 +311,6 @@ Decided on 2026-11-27.
   queue. **Limit:** a long rerun also blocks an urgent restart.
 - **Catalogue.** The five actions, without `gateway start`. A restart without effect is
   `unverified`.
-- **Proof.** Restarts: a new process and a real sign of life later than the request. Rerun: a
-  new **successful** run. Pause: the job is disabled. Kanban: a new run ended as `reclaimed`.
 - **Long rerun.** Waited for 30 minutes at most, then `timeout`, never retried: the command may
   go on, since Docker offers no call to stop it.
 - **Command output.** Only known verdict lines are kept, never free text, since a command can
