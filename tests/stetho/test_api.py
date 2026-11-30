@@ -5,6 +5,7 @@ The application is called directly, with a report store and a clock controlled b
 
 import base64
 import json
+import sys
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -32,6 +33,7 @@ FIXTURES = ROOT / "tests" / "fixtures" / "hermes-0.21"
 INVALID = sorted(f"invalid/{path.name}" for path in (FIXTURES / "invalid").iterdir())
 SCENARIOS = ["healthy", "degraded", "stopped", "startup-failed", *INVALID]
 NOW = datetime(2026, 1, 15, 12, 0, tzinfo=UTC)
+RESULTS = Path("/shared/results")  # each test of the routes uses a folder of its own
 CONTRACT = yaml.safe_load((ROOT / "stetho" / "openapi.yaml").read_text(encoding="utf-8"))
 MARKER = "made-up-private-text"
 PHRASE = "made-up-password-long-enough"
@@ -41,6 +43,7 @@ def config(data_dir: Path = FIXTURES / "healthy", language: str = "en") -> Confi
     document = yaml.safe_load((ROOT / "config" / "stetho.example.yaml").read_text("utf-8"))
     document["language"] = language
     document["auth"]["password"] = PHRASE
+    document["paths"]["results_dir"] = str(RESULTS)
     document["hermes"]["data_dir"] = str(data_dir)
     return parse_config(document)
 
@@ -431,10 +434,30 @@ def test_bad_filter_is_refused_and_not_ignored(query: str) -> None:
 
 
 SERVED = {
-    path: path.replace("{sensor_id}", "gateway")
+    path: path.replace("{sensor_id}", "gateway").replace("{rx_id}", "rx-1")
     for path, operations in CONTRACT["paths"].items()
     if "get" in operations and operations["get"].get("x-stetho-served", True)
 }
+
+
+@pytest.fixture(autouse=True)
+def shared(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A made-up results folder of NURSE, with one answer and its log."""
+    answer = {
+        "rx_id": "rx-1",
+        "status": "refused",
+        "refusal_reason": "busy",
+        "exit_code": None,
+        "output_excerpt": None,
+        "anomaly": None,
+        "started_at": None,
+        "finished_at": "2026-01-15T11:59:30Z",
+        "verified": None,
+    }
+    (tmp_path / "rx-1.json").write_text(json.dumps(answer))
+    entry = {"prescription": None, "result": answer}
+    (tmp_path / "_log.json").write_text(json.dumps([entry]))
+    monkeypatch.setattr(sys.modules[__name__], "RESULTS", tmp_path)
 
 
 @pytest.mark.parametrize("template", sorted(SERVED))
@@ -463,18 +486,10 @@ def test_every_served_route_needs_the_password(template: str) -> None:
     assert answer.status == 401
 
 
-@pytest.mark.parametrize(
-    "path",
-    ["/api/v1/csrf-token", "/api/v1/actions", "/api/v1/prescriptions/abc", "/api/v1/sessions"],
-)
-def test_route_served_later_is_absent(path: str) -> None:
-    answer = Api().get(path)
+def test_route_that_does_not_exist_yet_is_absent() -> None:
+    answer = Api().get("/api/v1/sessions")
 
     assert (answer.status, answer.json["code"]) == (404, "not_found")
-
-
-def test_nothing_can_be_submitted() -> None:
-    assert Api().get("/api/v1/prescriptions", method="POST").status == 405
 
 
 @pytest.mark.parametrize(
@@ -529,7 +544,7 @@ def test_documentation_lists_every_route(language: str, title: str, later: str) 
     for path, operations in CONTRACT["paths"].items():
         for method in operations:
             assert f"<code>{method.upper()} {path}</code>" in page
-    assert page.count(later) == 4
+    assert later not in page  # every route is served
     for forbidden in ("<script", "style=", "<style", "http://", "https://", "<link", "<form"):
         assert forbidden not in page
 

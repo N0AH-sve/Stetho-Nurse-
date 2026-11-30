@@ -1,16 +1,16 @@
 # The contract of the STETHO API, written by hand. It is the reference: the code follows it.
-# Operations marked `x-stetho-served: false` are described now and served in a later step.
+# An operation described before it is served is marked `x-stetho-served: false`.
 openapi: 3.1.0
 info:
   title: STETHO API
   version: 1.0.0
   description: >
-    Reads the state of Hermes, without any message content, and later submits prescriptions to
+    Reads the state of Hermes, without any message content, and submits prescriptions to
     NURSE. Every error follows the Error schema. Every request must use a host name allowed by the
     installation. An unknown or repeated query parameter is refused. When STETHO has no password
     of its own, a reverse proxy must authenticate the
     users: STETHO then accepts requests without credentials. Texts are in the language of the
-    installation. Operations marked x-stetho-served false are not served yet.
+    installation.
 
 servers:
   - url: https://{host}/stetho
@@ -160,7 +160,6 @@ paths:
   /api/v1/csrf-token:
     get:
       operationId: getCsrfToken
-      x-stetho-served: false
       tags: [actions]
       summary: Obtain the token needed to submit a prescription
       description: >
@@ -180,13 +179,14 @@ paths:
   /api/v1/prescriptions:
     post:
       operationId: createPrescription
-      x-stetho-served: false
       tags: [actions]
       summary: Ask NURSE for an action
       description: >
         STETHO checks the format and writes the file. NURSE checks everything again and may still
         refuse. Only JSON is accepted, up to 4 KiB. A request that the browser reports as coming
-        from another site is refused.
+        from another origin is refused, as is one without the requester header that the
+        installation expects. Nothing is written while NURSE has not recently said that it can
+        run actions.
       parameters:
         - name: X-CSRF-Token
           in: header
@@ -210,13 +210,17 @@ paths:
         "413": { $ref: "#/components/responses/PayloadTooLarge" }
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
         "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/ActionsUnavailable" }
 
   /api/v1/prescriptions/{rx_id}:
     get:
       operationId: getPrescription
-      x-stetho-served: false
       tags: [actions]
       summary: Follow the result of an action
+      description: >
+        STETHO answers queued for 2 hours and 10 minutes for a request that it left and that has
+        no result yet. It then answers 404, as it does after its own restart. Queued does not
+        prove that the action still runs.
       parameters:
         - name: rx_id
           in: path
@@ -233,14 +237,15 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "405": { $ref: "#/components/responses/MethodNotAllowed" }
         "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/ActionsUnavailable" }
 
   /api/v1/actions:
     get:
       operationId: listActions
-      x-stetho-served: false
       tags: [actions]
       summary: The action log
-      description: The last 100 actions of NURSE, the most recent first.
+      description: >
+        The last actions and refused requests of NURSE, 100 at most, the most recent first.
       responses:
         "200":
           description: The log.
@@ -254,6 +259,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "405": { $ref: "#/components/responses/MethodNotAllowed" }
         "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/ActionsUnavailable" }
 
 components:
   securitySchemes:
@@ -276,7 +282,9 @@ components:
           schema: { type: string }
       content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
     Forbidden:
-      description: Missing or wrong CSRF token, or request from another site.
+      description: >
+        Missing or wrong CSRF token, request from another origin, or missing or invalid
+        requester header.
       content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
     NotFound:
       description: Not found.
@@ -293,6 +301,11 @@ components:
       content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
     UnsupportedMediaType:
       description: Only JSON is accepted.
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    ActionsUnavailable:
+      description: >
+        NURSE is absent, cannot run actions or has written something that cannot be read, or
+        nothing can be written for it.
       content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
     InternalError:
       description: Unexpected error. No detail is given.
@@ -315,7 +328,7 @@ components:
           description: Stable, for programs.
           enum: [invalid_request, invalid_host, unauthorized, not_found, method_not_allowed,
                  internal_error, csrf_invalid, cross_site, payload_too_large,
-                 unsupported_media_type]
+                 unsupported_media_type, requester_unknown, actions_unavailable]
         message:
           description: In the language of the installation.
           type: string
@@ -536,7 +549,9 @@ components:
           oneOf: [{ $ref: "#/components/schemas/ActionTarget" }, { type: "null" }]
         origin: { enum: [manual, auto] }
         requested_by:
-          description: No control character. Where the name comes from is still to be settled.
+          description: >
+            No control character. The account named by the reverse proxy in the configured
+            header, or shared when the installation configures none.
           type: string
           minLength: 1
           maxLength: 64

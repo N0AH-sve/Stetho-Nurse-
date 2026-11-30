@@ -65,8 +65,11 @@ def create_app(config: Config, translator: Translator, probe: Probe, store: Repo
 
     async def http_error(_request: Request, error: Exception) -> Response:
         assert isinstance(error, HTTPException)  # noqa: S101 - registered for it only
-        code = "not_found" if error.status_code == 404 else "internal_error"  # noqa: PLR2004
-        return error_response(translator, error.status_code, code)
+        # The guard already refuses the methods. A 405 of the router means a path that only
+        # looks like a route, such as one that ends with a newline: it does not exist.
+        status = 404 if error.status_code == 405 else error.status_code  # noqa: PLR2004
+        code = "not_found" if status == 404 else "internal_error"  # noqa: PLR2004
+        return error_response(translator, status, code)
 
     async def unexpected_error(_request: Request, _error: Exception) -> Response:
         return error_response(translator, 500, "internal_error")

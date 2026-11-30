@@ -17,6 +17,11 @@ server:
 auth:
   # Secret: at least 16 characters. Empty means the reverse proxy handles authentication.
   password: ""
+  # Header where the reverse proxy writes the account that asks for an action, such as
+  # X-Remote-User. The proxy must ALWAYS replace it: whoever reaches the port can write it.
+  # With a name here, an action without this header is refused. Empty: every action is
+  # recorded as "shared".
+  requester_header: ""
 
 probe:
   # Both from 1 to 86400 seconds (24 hours). These are limits, not advice.

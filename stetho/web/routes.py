@@ -1,4 +1,4 @@
-"""The reading routes of the API. They read the latest report: no request runs a sensor."""
+"""The routes. Those that read the state use the latest report: no request runs a sensor."""
 
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
@@ -13,7 +13,8 @@ from stetho.anomalies import AnomalyCode
 from stetho.config import Config
 from stetho.i18n import Translator
 from stetho.patterns import SENSOR_ID
-from stetho.web.guard import HEALTH_PATH, error_response
+from stetho.web.actions import ActionRoutes
+from stetho.web.guard import HEALTH_PATH, PRESCRIPTIONS_PATH, error_response
 from stetho.web.page import build_page
 from stetho.web.report import (
     ReportStore,
@@ -75,6 +76,7 @@ def build_routes(config: Config, translator: Translator, store: ReportStore) -> 
         name: ((STATIC_DIR / name).read_bytes(), kind) for name, kind in _STATIC_TYPES.items()
     }
     stale_after = stale_after_seconds(config.probe)
+    actions = ActionRoutes(config, translator)
 
     def current() -> View:
         report, stale = store.read(stale_after)
@@ -160,4 +162,8 @@ def build_routes(config: Config, translator: Translator, store: ReportStore) -> 
         Route("/api/v1/anomalies", strict(anomalies, "module", "code")),
         Route("/api/v1/openapi.json", strict(openapi)),
         Route("/api/docs", strict(docs)),
+        Route("/api/v1/csrf-token", strict(actions.csrf_token)),
+        Route(PRESCRIPTIONS_PATH, strict(actions.create), methods=["POST"]),
+        Route(PRESCRIPTIONS_PATH + "/{rx_id}", strict(actions.result)),
+        Route("/api/v1/actions", strict(actions.log)),
     ]

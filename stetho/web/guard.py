@@ -20,7 +20,10 @@ from stetho.i18n import Translator
 
 _LOG = logging.getLogger(__name__)
 HEALTH_PATH = "/health"
+PRESCRIPTIONS_PATH = "/api/v1/prescriptions"
 _METHODS = ("GET", "HEAD")
+# The only route that changes something. Every other address is read only.
+_METHODS_BY_PATH = {PRESCRIPTIONS_PATH: ("POST",)}
 _CHALLENGE = 'Basic realm="STETHO", charset="UTF-8"'
 # `[IPv6]` or a name or IPv4 address, with an optional port.
 _HOST = re.compile(r"(\[[0-9A-Fa-f:.]+\]|[^\[\]:]+)(:[0-9]{1,5})?")
@@ -134,9 +137,10 @@ class Guard:
             return error_response(
                 self._translator, 401, "unauthorized", {"WWW-Authenticate": _CHALLENGE}
             )
-        if scope["method"] not in _METHODS:
+        methods = _METHODS_BY_PATH.get(scope["path"], _METHODS)
+        if scope["method"] not in methods:
             return error_response(
-                self._translator, 405, "method_not_allowed", {"Allow": ", ".join(_METHODS)}
+                self._translator, 405, "method_not_allowed", {"Allow": ", ".join(methods)}
             )
         return None
 

@@ -116,6 +116,12 @@ api:
     not_found: "No encontrado."
     method_not_allowed: "Este método no se acepta."
     internal_error: "STETHO ha tenido un error."
+    csrf_invalid: "El token de seguridad falta, es incorrecto o ha caducado. Recarga la página."
+    cross_site: "Se rechaza una petición que viene de otro sitio."
+    payload_too_large: "La petición es demasiado grande."
+    unsupported_media_type: "Solo se acepta JSON."
+    requester_unknown: "El proxy no ha indicado quién pide la acción."
+    actions_unavailable: "Las acciones no están disponibles por ahora."
 page:
   not_assessed: "No evaluado"
   title: "Estado de Hermes"

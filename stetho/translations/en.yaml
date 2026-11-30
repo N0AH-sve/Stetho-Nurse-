@@ -116,6 +116,12 @@ api:
     not_found: "Not found."
     method_not_allowed: "This method is not accepted."
     internal_error: "STETHO met an error."
+    csrf_invalid: "The security token is missing, wrong or expired. Reload the page."
+    cross_site: "A request that comes from another site is refused."
+    payload_too_large: "The request is too large."
+    unsupported_media_type: "Only JSON is accepted."
+    requester_unknown: "The proxy did not say who is asking for the action."
+    actions_unavailable: "The actions are not available for now."
 page:
   not_assessed: "Not assessed"
   title: "Hermes status"

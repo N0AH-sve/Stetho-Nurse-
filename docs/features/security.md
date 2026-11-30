@@ -29,6 +29,9 @@ Describes the rights of each component, secrets handling and the remaining risks
 - **Shared proxy account.** Users share one account on the reverse proxy. The requester recorded
   for an action is that account: the log cannot tell people apart. Identifying them through
   Discord is considered too complicated.
+- **Source of the requester name.** The header named by `auth.requester_header`, which the
+  reverse proxy must always replace; without it, `shared`. See [who asks](api.md#who-asks).
+  Decided on 2026-11-30. The HTTP Basic user name stays ignored.
 - **Access to STETHO.** It goes through the reverse proxy, with the port bound to `127.0.0.1`
   only. If other users or programs on the server are not trusted, a STETHO password is also set
   (`auth.password`).
@@ -40,9 +43,6 @@ Describes the rights of each component, secrets handling and the remaining risks
 
 ## Open points
 
-- **Source of the requester name.** It comes from the reverse proxy, but STETHO ignores the HTTP
-  Basic user name and the `X-Forwarded-*` headers. Settle where it is read before the
-  [actions](api.md#actions) are served.
 - **Access to owner-only files.** Several monitored files are readable by their owner only,
   which conflicts with keeping secret files out of reach. See
   [file access](../hermes/permissions.md#consequence-1-a-separate-user-cannot-read-the-data).

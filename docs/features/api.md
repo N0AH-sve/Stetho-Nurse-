@@ -1,11 +1,11 @@
 # HTTP API
 
-> Status: the contract is written. The server, its protections and the reading routes are
-> implemented. The routes of the actions are not served yet.
+> Status: every route of the contract is served. The status page has no button yet. **Never
+> tried behind a real proxy or with a NURSE on a real installation.**
 
 ## Purpose
 
-Read access to the state, and later submission of prescriptions.
+Read access to the state, and submission of prescriptions.
 
 ## Contract
 
@@ -20,9 +20,9 @@ Schemas of the files exchanged with NURSE (`Prescription`, `PrescriptionResult`)
 | `GET /api/v1/sensors/{sensor_id}` | One sensor | Yes |
 | `GET /api/v1/anomalies` | Current anomalies with the time of their reading, filtered by module and code | Yes |
 | `GET /api/v1/openapi.json`, `GET /api/docs` | The contract, and a readable page made from it | Yes |
-| `GET /api/v1/csrf-token` | Token needed to submit a prescription | Later |
-| `POST /api/v1/prescriptions`, `GET /api/v1/prescriptions/{rx_id}` | Ask for an action and follow it | Later |
-| `GET /api/v1/actions` | The last 100 actions of NURSE | Later |
+| `GET /api/v1/csrf-token` | Token needed to submit a prescription | Yes |
+| `POST /api/v1/prescriptions`, `GET /api/v1/prescriptions/{rx_id}` | [Ask for an action and follow it](#actions) | Yes |
+| `GET /api/v1/actions` | The last actions and refused requests of NURSE, 100 at most | Yes |
 
 A route marked `x-stetho-served: false` in the contract is described and not served. Routes for
 sessions and known weaknesses will be added with their modules.
@@ -79,19 +79,65 @@ memory: no request runs a sensor. `stetho/web/report.py` shapes the answers.
 
 ## Actions
 
-Described now, served later.
+`stetho/web/actions.py` serves the routes and `stetho/exchange.py` reads and writes the files
+shared with [NURSE](actions.md#requests). STETHO runs nothing: it leaves a request, and NURSE
+checks it again and decides.
 
-- **Request.** It holds the action and an optional target, which are what reaches NURSE. There is
-  no free reason.
+- **Request.** It holds the action and an optional target, which are what reaches NURSE, with the
+  origin `manual`, the [requester](#who-asks) and the time. There is no free reason. Any
+  well-formed code is accepted. The JSON is refused with a repeated key or another field.
+- **File.** Written under a name starting with a dot, then renamed, and readable by the group
+  whatever the umask. The identifier is random: `rx-` and 32 hexadecimal characters.
 - **Size.** A request is limited to 4 KiB, like the file NURSE reads, and refused with 413 above
-  it. The CSRF token is limited to 256 characters.
-- **Requester.** `requested_by` has up to 64 characters and no control character.
-- **Refusal.** `refusal_reason` is a short code of up to 128 characters. The codes come with
-  NURSE.
+  it, without reading the rest. The CSRF token is limited to 256 characters.
 - **Checking values.** The patterns of the contract follow the JSON Schema rules, where `$` is the
   very end. Python lets `$` match before a final newline, so a validator written in Python accepts
-  `RESTART\n`. The code must check a received value on its whole length (`fullmatch`, with the
-  patterns of the code), never with the schema alone. This also applies to NURSE.
+  `RESTART\n`. The code checks a received value on its whole length (`fullmatch`, with the
+  patterns of the code), never with the schema alone. NURSE does the same.
+
+| Answer to a request | When |
+| --- | --- |
+| 202 | The request is left for NURSE. It may still be refused: the reason is then in the result |
+| 400 | Not a request of the contract, or a query parameter |
+| 403 | `cross_site`, `csrf_invalid` or `requester_unknown` |
+| 413, 415 | Too large, or not `application/json` |
+| 503 | Nothing is written: NURSE [cannot run actions](#when-nurse-cannot-run-actions), the file cannot be written, or too many requests wait |
+
+A refusal by NURSE, such as an unknown action or a limit, is in the result, so these never give 429. The checks come in this order: origin, token, requester, content type, size, content,
+then NURSE.
+
+### Who asks
+
+`requested_by` comes from the reverse proxy, in the header named by `auth.requester_header`.
+
+- **Header configured.** It must be there once, in UTF-8, with 1 to 64 characters, not all
+  spaces and without control character. Otherwise the request is refused.
+- **No header configured.** Every action is recorded as `shared`.
+
+**The proxy must always replace this header.** STETHO cannot tell who wrote it: whoever reaches
+the port can send any name. The password of STETHO, when set, is still required. The name only
+tells which account asked; it gives no right.
+
+### When NURSE cannot run actions
+
+A request is accepted only while the [summary of NURSE](actions.md#catalogue-summary) can be
+read, says `actions_allowed`, and was written at most 2 minutes ago and at most 1 minute ahead.
+These are the cases where the page shows no button.
+
+### Following an action
+
+- NURSE removes a request when it starts the action, and writes the result when it ends. STETHO
+  therefore **keeps in memory** the identifiers it created, and answers `queued` for 2 h 10 min
+  while there is no result: a little more than the longest action a catalogue allows.
+- **`queued` only says that no answer has come,** not that the action still runs.
+- **Limits.** After a restart of STETHO, or after 2 h 10 min, a request without result gives 404,
+  even if its action still runs; its result is given once written. At most 1000 requests wait:
+  beyond, those already answered are forgotten, then new requests get 503.
+- A result that has been read is no longer followed: if NURSE then removes it, the answer is 404,
+  never `queued` again.
+- A results folder that is missing, or a result or a log that cannot be read, or that is not
+  exactly as in the contract, gives 503 and is never passed on. **A missing log gives 503 too:** it is not an empty one. While the state of
+  NURSE is unusable, its log is not updated, and STETHO gives the old one.
 
 ## Security
 
@@ -106,7 +152,8 @@ default. It checks, in this order:
    unknown addresses included, so that the routes are not revealed. HTTP Basic, realm `STETHO`,
    UTF-8. The user name is ignored. Digests of the passwords are compared in constant time. A
    missing, repeated or malformed header and a wrong password get the same 401.
-4. **Method.** `GET` and `HEAD` only; any other gets 405, `OPTIONS` included.
+4. **Method.** `POST` only on `/api/v1/prescriptions`, `GET` and `HEAD` only anywhere else; any
+   other gets 405, `OPTIONS` included.
 
 There is no redirection for a trailing slash.
 
@@ -121,7 +168,8 @@ There is no redirection for a trailing slash.
   `Referrer-Policy: no-referrer`, `Cache-Control: no-store`,
   `Cross-Origin-Resource-Policy: same-origin` and `Cross-Origin-Opener-Policy: same-origin`.
   CORS headers are removed. No header names the server software.
-- **Proxy.** `X-Forwarded-*` headers are ignored.
+- **Proxy.** `X-Forwarded-*` headers are ignored, except one that `auth.requester_header`
+  names explicitly, such as `X-Forwarded-User`: it then only gives the [requester](#who-asks).
 - **Log.** Accesses are not logged. A failed authentication writes one line, without user name,
   password, address or path; a request without credentials writes nothing. **Limits:** attempts
   are not slowed down or blocked, their origin is unknown, and many of them fill the log.
@@ -142,10 +190,13 @@ There is no redirection for a trailing slash.
   password, could use up the files the process may open, which the sensors need too. The port
   must stay bound to `127.0.0.1`, behind the reverse proxy.
 
-**CSRF** (with the actions, not implemented). A token signed with a random key made at startup,
-valid for 12 hours, sent in `X-CSRF-Token`. The submission accepts JSON only and refuses a
-request that the browser reports as coming from another site. The token is not tied to a person
-and ends when STETHO restarts.
+**CSRF.** A token signed with a random key made at startup, valid for 12 hours, sent in
+`X-CSRF-Token`. The submission accepts JSON only and refuses a request whose `Sec-Fetch-Site`
+header says anything but `same-origin` or `none`, a sibling domain included. Without this
+header, the token alone protects. The token is not tied to a person and ends when STETHO
+restarts. **Limit:** it protects against another web page, not against someone who reaches the
+port and may ask for a token. Without a password of STETHO, the reverse proxy is then the only
+protection of the actions.
 
 ## Tests
 
@@ -165,14 +216,11 @@ as served, and only they, answer.
 
 - Any well-formed action code is accepted; NURSE validates it. See
   [corrective actions](actions.md#decisions).
-- **Actions later.** The contract describes the action log and how the CSRF token is obtained,
-  but nothing that changes anything is served before NURSE exists.
 - **Documentation page.** A simple page made from the contract, because third-party scripts are
   not allowed.
 - **History.** The 7-day history of anomalies comes with the incident state of the alerts. The
   Hermes version stays in the `gateway` card.
-- **Answers to a request,** not served yet: 202 for a request left for NURSE, 400 for a
-  malformed one, 403 for a wrong CSRF token, 413 above the size, 503 when NURSE is absent or
-  nothing can be written. The contract gets this last answer with the routes. A refusal by NURSE, such as an unknown action or a limit, is in the
-  result, so these never give 429. A malformed `rx_id` gives 404. The code `bad_target` is
+- **Actions,** 2026-11-30. The requester comes from a configured header, or is `shared`.
+  `queued` rests on the memory of STETHO. A request gets 503, without anything written, in the
+  cases where the page shows no button. A malformed `rx_id` gives 404. The code `bad_target` is
   dropped.

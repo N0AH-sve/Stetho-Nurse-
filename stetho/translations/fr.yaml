@@ -116,6 +116,12 @@ api:
     not_found: "Introuvable."
     method_not_allowed: "Cette méthode n'est pas acceptée."
     internal_error: "STETHO a rencontré une erreur."
+    csrf_invalid: "Le jeton de sécurité est absent, faux ou expiré. Rechargez la page."
+    cross_site: "Une demande venant d'un autre site est refusée."
+    payload_too_large: "La demande est trop grande."
+    unsupported_media_type: "Seul le format JSON est accepté."
+    requester_unknown: "Le proxy n'a pas indiqué qui demande l'action."
+    actions_unavailable: "Les actions ne sont pas disponibles pour le moment."
 page:
   not_assessed: "Non évalué"
   title: "État de Hermes"
