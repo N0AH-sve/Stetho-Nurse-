@@ -8,7 +8,7 @@ a job name that comes from a prompt.
 import re
 import time
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Protocol
 
@@ -125,6 +125,16 @@ def _unverified(exit_code: int | None = None, excerpt: str | None = None) -> Out
     )
 
 
+def _without_exit_code(state: ExecState | Failure) -> Outcome:
+    """How a command that was sent ended cannot be told from its state, or the lack of it."""
+    if state is Failure.DENIED:
+        # The command may have run, so not a refusal: but the proxy must be checked.
+        return replace(_unverified(), anomaly="proxy_denied")
+    if isinstance(state, ExecState) and state.running:
+        return _timed_out()  # it goes on
+    return _unverified()
+
+
 class Execution:
     def __init__(
         self,
@@ -189,22 +199,23 @@ class Execution:
             return self._lost(exec_id)
         return self._judge(run, exec_id, output, deadline)
 
-    def _state(self, exec_id: str) -> ExecState | None:
+    def _state(self, exec_id: str) -> ExecState | Failure:
+        """How Docker says the command is, or why it does not say."""
         try:
             return self._docker.inspect_exec(exec_id, _INSPECT_SECONDS)
-        except DockerError:
-            return None
+        except DockerError as error:
+            return error.failure
 
     def _lost(self, exec_id: str) -> Outcome:
         """The answer was lost: the command may have run. Never `done`."""
         state = self._state(exec_id)
-        if state is None:
-            return _unverified()
-        return _timed_out() if state.running else _unverified(state.exit_code)
+        if isinstance(state, Failure) or state.running:
+            return _without_exit_code(state)
+        return _unverified(state.exit_code)
 
-    def _ended_state(self, exec_id: str, deadline: float) -> ExecState | None:
+    def _ended_state(self, exec_id: str, deadline: float) -> ExecState | Failure:
         """The output ended: Docker may need a moment to say that the command did too."""
-        while (state := self._state(exec_id)) is not None and state.running:
+        while isinstance(state := self._state(exec_id), ExecState) and state.running:
             left = deadline - self._monotonic()
             if left <= 0:
                 break
@@ -213,10 +224,8 @@ class Execution:
 
     def _judge(self, run: _Run, exec_id: str, output: Output, deadline: float) -> Outcome:
         state = self._ended_state(exec_id, deadline)
-        if state is not None and state.running:
-            return _timed_out()  # the delay is over and the command goes on
-        if state is None or state.exit_code is None:
-            return _unverified()
+        if isinstance(state, Failure) or state.running or state.exit_code is None:
+            return _without_exit_code(state)
         code = state.exit_code
         verdict = _read_verdict(run.action, run.target, output.stdout)
         excerpt = None if verdict is None else verdict.kept

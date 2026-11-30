@@ -336,15 +336,17 @@ lines included.
 | --- | --- |
 | The proxy refused a call before the action ran | `refused`, `proxy_denied`, with the anomaly of the same name |
 | Docker could not be reached, so nothing was sent | `refused`, `docker_unreachable` |
-| The command could not be prepared, for another reason | `refused`, `docker_failed`: preparing runs nothing |
+| The command could not be prepared, for another reason | `refused`, `docker_failed`, without anomaly: preparing runs nothing. Approved on 2026-11-30 |
 | The delay ended after the command or the restart was sent | `timeout`: it may go on |
 | The answer was lost or cannot be understood | Never `done`: `timeout` if the command still runs, else `unverified` |
+| The proxy refuses to give the state of a command that was sent | `unverified`, with the anomaly `proxy_denied`: it may have run, and the proxy must be checked |
 
 `timeout_seconds` covers the preparation and the run of a command; reading its state has 10 s
 apart. When the preparation takes the whole delay, nothing is sent and the result is
 `docker_unreachable`.
 
-**Limits.** Tried against a fake Docker only. The verdicts were not captured from a real command:
+**Limits.** A `docker_failed` refusal raises no anomaly: a Hermes container that is missing or
+stopped may give it, which no alert would tell. Tried against a fake Docker only. The verdicts were not captured from a real command:
 an extra line written after a verdict, even a harmless warning, gives `unexpected`.
 
 ## Decided, not implemented yet

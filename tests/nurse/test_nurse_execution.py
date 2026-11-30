@@ -202,6 +202,21 @@ def test_a_command_that_docker_ends_a_moment_later_is_done() -> None:
     assert docker.names() == ["create", "run", "inspect", "inspect", "inspect"]
 
 
+def test_a_proxy_that_refuses_a_later_reading_of_the_state_is_named() -> None:
+    class Refusing(FakeDocker):
+        def inspect_exec(self, exec_id: str, seconds: float) -> ExecState:
+            state = super().inspect_exec(exec_id, seconds)
+            self.state = Failure.DENIED
+            return state
+
+    written, _ = fixture("cron-pause-succeeded")
+    docker = Refusing(written, ExecState(True, None))
+    clock = Clock()
+    execution = Execution(docker, FakeProof(), clock.now, clock.monotonic, clock.sleep)
+    outcome = execution.run(ACTIONS["PAUSE_JOB"], JOB, ())
+    assert outcome == Outcome("unverified", anomaly="proxy_denied", verified=False)
+
+
 def test_a_command_still_running_when_the_delay_ends_is_a_timeout() -> None:
     outcome, docker, proof, clock = execute("PAUSE_JOB", state=ExecState(True, None))
     assert outcome == Outcome("timeout", anomaly="action_timeout")
@@ -438,6 +453,7 @@ def test_a_lost_command_is_never_done(
         written = Output(written.stdout, written.stderr, False, False)
     outcome, _, proof, _ = execute("PAUSE_JOB", written, state, failures=failures)
     assert (outcome.status, outcome.exit_code) == (status, exit_code)
+    assert (outcome.anomaly == "proxy_denied") == (state is Failure.DENIED)
     assert not proof.readings
 
 
@@ -455,4 +471,6 @@ def test_without_the_exit_code_a_complete_output_proves_nothing(
 ) -> None:
     outcome, _, proof, _ = execute("PAUSE_JOB", state=state)
     assert outcome.status == status
+    anomaly = "proxy_denied" if state is Failure.DENIED else "action_unverified"
+    assert outcome == Outcome("unverified", anomaly=anomaly, verified=False)
     assert not proof.readings

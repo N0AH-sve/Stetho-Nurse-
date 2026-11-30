@@ -30,7 +30,7 @@ are implemented. The effects on actions are not.**
 | `action_timeout` | The delay of a command or a restart ends, or a command whose answer was lost still runs | Result `timeout`, alert | Check whether it is still running before trying again |
 | `action_unexpected_output` | Good exit code, but unexpected output | Result `unexpected`, alert | Read the result of the action |
 | `action_unverified` | The effect is not visible, or the outcome is unknown, or the job was only handed over | Result `unverified`, alert, automatic actions suspended for 1 hour | Check the state in Hermes by hand |
-| `proxy_denied` | The Docker proxy refuses a call from NURSE | Result `refused`, `critical`, alert at once | Check now: the configuration is wrong or an unlisted call was tried |
+| `proxy_denied` | The Docker proxy refuses a call from NURSE | Result `refused`, or `unverified` when the command was already sent; `critical`, alert at once | Check now: the configuration is wrong or an unlisted call was tried |
 
 ## Reading retries
 
