@@ -10,6 +10,7 @@ import re
 import secrets
 import stat
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -88,6 +89,10 @@ def _read_json(path: Path, max_bytes: int) -> object:
         raise UnreadableError from None
 
 
+def _is_text(value: str) -> bool:
+    return not _SURROGATE.search(value)
+
+
 def _moment(value: object) -> datetime | None:
     if not isinstance(value, str) or not _TIMESTAMP.fullmatch(value):
         return None
@@ -101,16 +106,65 @@ def _matches(pattern: re.Pattern[str], value: object) -> bool:
     return isinstance(value, str) and pattern.fullmatch(value) is not None
 
 
-def actions_available(results_dir: Path, now: datetime) -> bool:
-    """Whether NURSE said recently that it can run actions. Any doubt means no."""
+@dataclass(frozen=True)
+class CatalogueAction:
+    code: str
+    labels: Mapping[str, str]
+    target: str | None  # the kind of target it needs
+    restart: bool
+
+
+@dataclass(frozen=True)
+class Catalogue:
+    """What NURSE says it can run now."""
+
+    actions: Mapping[str, CatalogueAction]
+    restart_allowed_at: datetime | None
+
+
+def _labels(value: object) -> bool:
+    return (
+        isinstance(value, dict)
+        and "en" in value
+        and set(value) <= {"en", "fr", "es"}
+        and all(isinstance(text, str) and text and _is_text(text) for text in value.values())
+    )
+
+
+def _catalogue_action(value: object) -> CatalogueAction | None:
+    if not isinstance(value, dict) or set(value) != {"code", "label", "target", "restart"}:
+        return None
+    if (
+        not _matches(ACTION_CODE, value["code"])
+        or not _labels(value["label"])
+        or value["target"] not in (None, "cron_job", "kanban_task")
+        or not isinstance(value["restart"], bool)
+    ):
+        return None
+    return CatalogueAction(value["code"], value["label"], value["target"], value["restart"])
+
+
+def read_catalogue(results_dir: Path, now: datetime) -> Catalogue | None:
+    """`None` unless NURSE said recently that it can run actions. Any doubt means `None`."""
     try:
         summary = _read_json(results_dir / SUMMARY_NAME, _MAX_SUMMARY_BYTES)
     except (FileNotFoundError, UnreadableError):
-        return False
+        return None
     if not isinstance(summary, dict) or summary.get("actions_allowed") is not True:
-        return False
+        return None
     written = _moment(summary.get("written_at"))
-    return written is not None and -SUMMARY_MAX_ADVANCE <= now - written <= SUMMARY_MAX_AGE
+    if written is None or not -SUMMARY_MAX_ADVANCE <= now - written <= SUMMARY_MAX_AGE:
+        return None
+    listed, restart = summary.get("actions"), summary.get("restart_allowed_at")
+    if not isinstance(listed, list) or (restart is not None and _moment(restart) is None):
+        return None
+    actions: dict[str, CatalogueAction] = {}
+    for item in listed:
+        action = _catalogue_action(item)
+        if action is None or action.code in actions:
+            return None
+        actions[action.code] = action
+    return Catalogue(actions, _moment(restart))
 
 
 def write_prescription(folder: Path, prescription: Mapping[str, object]) -> None:
@@ -135,7 +189,7 @@ def write_prescription(folder: Path, prescription: Mapping[str, object]) -> None
 
 def _is_excerpt(value: object) -> bool:
     return value is None or (
-        isinstance(value, str) and len(value) <= _MAX_EXCERPT and not _SURROGATE.search(value)
+        isinstance(value, str) and len(value) <= _MAX_EXCERPT and _is_text(value)
     )
 
 

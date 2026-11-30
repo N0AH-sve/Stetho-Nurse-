@@ -1,7 +1,8 @@
 # Status page
 
-> Status: implemented for the available module, `gateway`. Actions, the action log and the
-> Sessions and Known weaknesses tabs come with their steps.
+> Status: implemented for the `gateway` and `platforms` modules, with the
+> [buttons of their actions](#actions). The action log and the Sessions and Known weaknesses tabs
+> come with their steps. The script was **never tried behind a real proxy.**
 
 ## Purpose
 
@@ -27,8 +28,33 @@ The page is at the root address of STETHO.
   card pill is grey for `unknown` and `info`. A status is always written in words too.
 - **Times.** The last reading and the anomalies show how long ago, with the exact date in the
   time zone of the installation on hover. The durations inside sentences are plain text.
-- **No button.** Nothing can be changed from the page: actions come with NURSE.
+- **Buttons.** In the cards and their elements only: the table of problems has none.
 - **Cards.** One generic card serves every module, since all results have the same format.
+
+## Actions
+
+- **Which buttons.** An action that the diagnosis offers and that the
+  [summary of NURSE](actions.md#catalogue-summary) lists, with its label in the language of the
+  installation, or in English. No button without a summary that is [sound and
+  recent](api.md#when-nurse-cannot-run-actions), nor on a stale report. **No button yet for an
+  action that needs a target:** no module offers one.
+- **Countdown.** While a restart would be refused as too soon, its buttons are disabled and show
+  the seconds left, counted from the time the page arrived, whatever the clock of the browser.
+  NURSE stays the one that decides.
+- **Confirmation.** A click opens a dialog of the page: the action, the card or element that
+  offers it, for a restart that Hermes will be interrupted a moment, and that NURSE checks the
+  request again. Cancel has the focus, and Escape cancels. Nothing is sent before the
+  confirmation.
+- **Requests.** At the top of the page, one line for each request of this tab: sent, then the
+  result, with the reason of a refusal. It is outside what a refresh replaces. The request is
+  sent once, never again; its result is asked every 2 s while it is `queued`, and a failed
+  reading is tried again. The page is read again 3 s after the sending, once NURSE had time to
+  start a restart, and at the end of the request.
+- **Words.** An answer that does not come is never shown as a refusal: the request may have been
+  sent, and the line says to check before trying again.
+- **Limits.** A reload of the page forgets the lines, although the actions go on. A reader far
+  down the page, on a phone for example, does not see a new line without scrolling up; screen
+  readers announce it. A countdown can lag in a hidden tab until the next refresh.
 
 ## Rendering and refresh
 
@@ -42,16 +68,16 @@ a fold are kept, without moving the page. Selected text is not kept. Only a page
 mark of STETHO is accepted.
 
 - **Failed refresh.** After an error, a refusal, an unexpected page or 10 seconds without an
-  answer, a warning is shown, the banner turns orange and the pills turn grey,
-  so that old data does not look healthy. The warning stays at the top of the screen while
-  scrolling. A later success removes it.
+  answer, a warning is shown, the banner turns orange and says that the data is out of date, and
+  the pills turn grey and say "Unknown", so that old data does not look healthy. The buttons are
+  hidden and an open confirmation is closed. The other sentences stay. The warning stays at the
+  top of the screen while scrolling. A later success removes all of this.
 - **Stale report.** The server itself shows it as [out of date](api.md#reading-routes).
-- **Script not loaded.** **Limit:** if JavaScript is on but the script cannot be loaded or read,
-  the page does not refresh and says nothing. When the reader comes back to a tab, the old state
-  stays unmarked until the new page arrives, for 10 seconds at most.
-- **Without JavaScript**, a message asks to reload the page. **Limit:** such a page, once loaded,
-  does not say that it grows old. Likewise, a browser that pauses the timer of a hidden tab
-  updates it when the tab is shown again.
+- **Script not running.** The page shows a notice that only the script hides: it stays without
+  JavaScript, or when the script cannot be loaded or read. No button is then shown.
+  **Limits:** the notice can flash while a page loads. When the reader comes back to a tab, the
+  old state stays unmarked until the new page arrives, for 10 seconds at most. A browser that
+  pauses the timer of a hidden tab updates it when the tab is shown again.
 
 ## Behind a reverse proxy
 
@@ -66,20 +92,18 @@ the keyboard, with a visible focus.
 ## Tests
 
 `tests/stetho/test_page.py` covers what the server renders: states, escaping, stale reports,
-problems, static files and their protection. It only reads the script.
+problems, static files and their protection, and `test_page_actions.py` the buttons, the
+countdown and the texts given to the script. They only read the script.
 
 **The script has no automated test.** It was checked by hand in headless Chrome on made-up data:
 sorting, refresh keeping the open parts, sort, focus and scroll positions, the warning after a
 network error, a 401 or another page, even one with a `content` element, its place while
-scrolling, the return to normal, and a 390 pixel wide screen. Repeat this after a
-change of the script.
-
-## Open points
-
-- **Old text after a failed refresh.** The banner and the pills keep their words, such as
-  "Everything is working" and "OK", under the warning. Only their colour changes. Settle whether
-  the script should replace them.
-- **Script not loaded.** Settle whether the page should show a notice until the script hides it.
+scrolling, the return to normal, and a 390 pixel wide screen. On 2026-11-30, with the real
+reception of NURSE and a made-up execution: the notice with and without the script, the dialog,
+cancelling, one request for a double click, the countdown, the following of an action and of a
+refusal, the texts and hidden buttons offline, the focus kept on a button, and the 390 pixel
+screen. The other outcomes of a request were not tried. Repeat this after a change of the
+script.
 
 ## Decisions
 
@@ -92,5 +116,9 @@ change of the script.
 - **Languages.** French, English and Spanish, chosen at installation. English is the default.
 - **One rendering**, on the server, rather than a second one in the script from the API.
 - **No Node.js** and no automated test of the script.
+- **Buttons,** 2026-11-30. In the cards and elements only, with a confirmation that names the
+  action and what offers it, and warns that a restart interrupts Hermes. The result stays on
+  the page. After a failed refresh, the banner and the pills change their words. A notice stays
+  until the script hides it. The log of the actions comes later.
 - **Countdown between restarts,** with the action buttons: while NURSE would refuse a restart as
-  [too soon](actions.md#with-the-buttons), the page shows the time left.
+  [too soon](actions.md#catalogue-summary), the page shows the time left.

@@ -1,9 +1,14 @@
 // Reloads the page every 30 seconds. The server renders it; this only swaps the content,
-// without innerHTML, and keeps what the reader opened or sorted.
+// without innerHTML, and keeps what the reader opened or sorted. It also asks for the actions
+// and follows them: the dialog and the requests are outside the content that is swapped.
 "use strict";
 
 const REFRESH_MS = 30000;
 const TIMEOUT_MS = 10000;
+const FOLLOW_MS = 2000;
+const TAKEN_MS = 3000; // NURSE reads the requests every second
+let asked = null; // the button whose action waits for a confirmation
+let sending = false;
 let sort = { column: "status", descending: false };
 let refreshing = false;
 
@@ -33,6 +38,8 @@ function sortProblems() {
 // A way to find the focused control again in the new content.
 function focusedControl() {
   const element = document.activeElement;
+  const action = element?.dataset?.focus;
+  if (action) return `button[data-focus="${CSS.escape(action)}"]`;
   if (element?.dataset?.sort) return `button[data-sort="${element.dataset.sort}"]`;
   const key = element?.tagName === "SUMMARY" ? element.parentElement.dataset.key : undefined;
   return key ? `details[data-key="${CSS.escape(key)}"] > summary` : null;
@@ -56,6 +63,7 @@ function show(fresh) {
   });
   current.replaceWith(content);
   sortProblems();
+  startActions();
   content.querySelectorAll("[data-scroll]").forEach((element) => {
     element.scrollLeft = scrolled.get(element.dataset.scroll) ?? 0;
   });
@@ -63,9 +71,163 @@ function show(fresh) {
   if (focused) content.querySelector(focused)?.focus({ preventScroll: true });
 }
 
+function text(name) {
+  return document.querySelector(`#texts [data-text="${CSS.escape(name)}"]`)?.textContent ?? "";
+}
+
+// Old data must not keep healthy words. The next page that arrives brings the real ones back.
 function setOutdated(outdated) {
   document.body.classList.toggle("outdated", outdated);
   document.getElementById("refresh-failed").hidden = !outdated;
+  if (!outdated) return;
+  const content = document.getElementById("content");
+  const title = content.querySelector(".banner h1");
+  if (title) title.textContent = text("outdated");
+  content.querySelectorAll(".badge, .pill").forEach((element) => {
+    element.textContent = text("unknown-status");
+  });
+  // No action may rest on old data.
+  content.querySelectorAll("[data-actions]").forEach((element) => {
+    element.hidden = true;
+  });
+  document.getElementById("confirm").close();
+}
+
+// The buttons stay hidden without this script.
+function startActions() {
+  const now = Date.now();
+  document.querySelectorAll("#content [data-actions]").forEach((element) => {
+    element.hidden = false;
+  });
+  document.querySelectorAll("#content button[data-wait]").forEach((button) => {
+    button.dataset.until = String(now + Number(button.dataset.wait) * 1000);
+  });
+}
+
+// NURSE stays the one that decides: this only shows when a restart is no longer too soon.
+function countDown() {
+  const now = Date.now();
+  document.querySelectorAll("#content button[data-until]").forEach((button) => {
+    const left = Math.ceil((Number(button.dataset.until) - now) / 1000);
+    const wait = button.parentElement.querySelector(".wait");
+    if (left > 0) {
+      wait.querySelector("[data-countdown]").textContent = String(left);
+      return;
+    }
+    button.disabled = false;
+    delete button.dataset.until;
+    wait?.remove();
+  });
+}
+
+function confirmAction(button) {
+  const dialog = document.getElementById("confirm");
+  asked = { action: button.dataset.action, label: button.dataset.label, subject: button.dataset.subject };
+  dialog.querySelector("#confirm-title").textContent = asked.label;
+  dialog.querySelector("[data-confirm-subject]").textContent = asked.subject;
+  dialog.querySelector("[data-confirm-restart]").hidden = !button.hasAttribute("data-restart");
+  dialog.showModal();
+}
+
+function newLine(request) {
+  const section = document.getElementById("requests");
+  const line = document.createElement("li");
+  const name = document.createElement("strong");
+  name.textContent = `${request.label} (${request.subject})`;
+  const message = document.createElement("span");
+  line.append(name, " ", message);
+  section.querySelector("ul").prepend(line);
+  section.hidden = false;
+  return message;
+}
+
+function fetchJson(address, options = {}) {
+  return fetch(address, { cache: "no-store", signal: AbortSignal.timeout(TIMEOUT_MS), ...options });
+}
+
+async function errorMessage(response) {
+  try {
+    return String((await response.json()).message ?? "");
+  } catch {
+    return "";
+  }
+}
+
+// The request is sent once, never again: after a doubt, only its follow-up goes on.
+async function send(request) {
+  const message = newLine(request);
+  message.textContent = text("outcome-sending");
+  let token;
+  try {
+    const response = await fetchJson("api/v1/csrf-token");
+    if (!response.ok) throw new Error("refused");
+    token = (await response.json()).token;
+  } catch {
+    message.textContent = text("outcome-not_sent");
+    return;
+  }
+  let response;
+  try {
+    response = await fetchJson("api/v1/prescriptions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-CSRF-Token": token },
+      body: JSON.stringify({ action: request.action }),
+    });
+    if (response.status !== 202) {
+      const reason = await errorMessage(response);
+      // Without a message of STETHO, such as an error of the proxy, nothing is certain.
+      message.textContent = reason ? `${text("outcome-not_sent")} ${reason}` : text("outcome-unknown");
+      return;
+    }
+    const identifier = (await response.json()).rx_id;
+    message.textContent = text("outcome-queued");
+    follow(identifier, message);
+  } catch {
+    message.textContent = text("outcome-unknown");
+  }
+}
+
+function describeResult(result) {
+  const outcome = text(`outcome-${result.status}`) || text("outcome-unknown");
+  if (result.status !== "refused") return outcome;
+  return `${outcome} ${text(`reason-${result.refusal_reason}`) || text("reason-other")}`;
+}
+
+function follow(identifier, message) {
+  setTimeout(async () => {
+    try {
+      const response = await fetchJson(`api/v1/prescriptions/${encodeURIComponent(identifier)}`);
+      if (response.status === 404) {
+        message.textContent = text("outcome-lost");
+        return;
+      }
+      if (!response.ok) throw new Error("refused");
+      const result = await response.json();
+      message.textContent = describeResult(result);
+      if (result.status !== "queued") {
+        refresh();
+        return;
+      }
+    } catch {
+      message.textContent = text("outcome-unknown");
+    }
+    follow(identifier, message);
+  }, FOLLOW_MS);
+}
+
+async function runAsked() {
+  const request = asked;
+  asked = null;
+  document.getElementById("confirm").close();
+  if (!request || sending) return;
+  sending = true;
+  try {
+    await send(request);
+    // A restart that starts changes what may be asked: read once NURSE had time to take it.
+    setTimeout(refresh, TAKEN_MS);
+  } finally {
+    sending = false;
+  }
 }
 
 async function refresh() {
@@ -88,6 +250,10 @@ async function refresh() {
 }
 
 document.addEventListener("click", (event) => {
+  const action = event.target.closest("button[data-action]");
+  if (action && !action.disabled && !sending) confirmAction(action);
+  if (event.target.closest("#confirm [data-cancel]")) document.getElementById("confirm").close();
+  if (event.target.closest("#confirm [data-run]")) runAsked();
   const button = event.target.closest("button[data-sort]");
   if (!button) return;
   const column = button.dataset.sort;
@@ -98,3 +264,6 @@ document.addEventListener("visibilitychange", () => {
   if (!document.hidden) refresh();
 });
 setInterval(refresh, REFRESH_MS);
+setInterval(countDown, 1000);
+document.getElementById("script-missing").hidden = true;
+startActions();

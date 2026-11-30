@@ -1,6 +1,7 @@
 # HTTP API
 
-> Status: every route of the contract is served. The status page has no button yet. **Never
+> Status: every route of the contract is served, and the status page has
+> [buttons](status-page.md#actions). **Never
 > tried behind a real proxy or with a NURSE on a real installation.**
 
 ## Purpose

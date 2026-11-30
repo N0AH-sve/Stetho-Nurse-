@@ -213,7 +213,7 @@ class ActionRoutes:
 
     def _leave(self, action: str, target: str | None, requester: str) -> Response:
         now = self._clock()
-        if not exchange.actions_available(self._results, now):
+        if exchange.read_catalogue(self._results, now) is None:
             return self._unavailable()
         rx_id = exchange.new_identifier()
         prescription = {

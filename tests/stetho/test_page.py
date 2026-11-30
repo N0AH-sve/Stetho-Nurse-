@@ -193,7 +193,15 @@ def test_refresh_failure_message_is_ready_but_hidden() -> None:
     page = page_of(Api())
 
     assert re.search(r'id="refresh-failed"[^>]*role="alert" hidden>The page can no longer', page)
-    assert "<noscript>" in page
+
+
+def test_a_notice_stays_until_the_script_hides_it() -> None:
+    page = page_of(Api())
+    script = (STATIC / "page.js").read_text(encoding="utf-8")
+
+    # Shown by the server, so that it stays without JavaScript or without the script.
+    assert '<p id="script-missing" class="notice">The page is not refreshing itself' in page
+    assert 'getElementById("script-missing").hidden = true' in script
 
 
 @pytest.mark.parametrize(

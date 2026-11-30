@@ -7,7 +7,7 @@ itself is neither modified nor upgraded, and no LLM is involved.
 > **Status: early development.** STETHO checks the `gateway` and `platforms` modules periodically
 > and shows their state on a read-only status page and through an API. Through that API, STETHO
 > can ask NURSE for an action; NURSE runs it only if its actions are enabled, which is off by
-> default. The page has no button yet. The other modules and the alerts do not exist yet, and nothing has been tried on a real Hermes
+> default. The page offers these actions as buttons. The other modules and the alerts do not exist yet, and nothing has been tried on a real Hermes
 > installation.
 
 ## How it works
