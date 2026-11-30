@@ -2,7 +2,8 @@
 
 > Status: NURSE receives [requests](#requests), [checks them in Hermes](#checks-in-hermes) and
 > [runs the manual ones](#running-an-action) when `manual_actions` is true, which is not the case
-> in the example. Automatic actions, the buttons and STETHO's side do not exist yet. **Never
+> in the example. It publishes the [summary](#catalogue-summary) for the buttons. Automatic
+> actions, the buttons and STETHO's side do not exist yet. **Never
 > tried against a real Docker, proxy or Hermes.**
 
 ## Purpose
@@ -215,6 +216,7 @@ unfinished after a crash blocks a rerun until Hermes clears it.
 | `log_dir/actions.jsonl` | One line per ended action, with the same limit. A refused request never writes here |
 | `results_dir/<rx_id>.json` | The result, readable by the group. The first answer to an identifier is never replaced. Removed after 7 days. Above 1000, the oldest refusals are removed; the results of the actions in the log do not count |
 | `results_dir/_log.json` | The last 80 actions and the last 20 refused requests, the most recent first. No identifier can take this name |
+| `results_dir/_catalogue.json` | The [summary of the catalogue](#catalogue-summary). No identifier can take this name, and it is neither removed nor counted with the results |
 
 Results and the state are written atomically, and their folder is synced. Only one NURSE can run on
 a private folder: it holds a lock there, and removes at startup the files left half written. With
@@ -265,6 +267,40 @@ leaves the requests waiting.
   run.
 - Once the interrupted actions are answered, a public log that cannot be written does not stop
   NURSE: a later refusal or ended action writes it again.
+
+## Catalogue summary
+
+NURSE publishes `_catalogue.json` in the results folder, which STETHO can only read. Its format
+is `CatalogueSummary` in the [API contract](../../stetho/openapi.yaml). It is written atomically
+and readable by the group.
+
+| Field | Content |
+| --- | --- |
+| `written_at` | When it was written. **Missing or older than 2 minutes, no button is shown** |
+| `actions_allowed` | False while no action can be run |
+| `restart_allowed_at` | Until when a restart is [too soon](#checks-in-order), or null. The page shows it as a countdown; NURSE stays the one that decides |
+| `actions` | For each action of the catalogue: `code`, `label`, `target` (`cron_job`, `kanban_task` or null) and `restart`. Never a command, a user, a pattern or a limit |
+
+- It is written at the first pass, then every 30 s, also during a long action, and as soon as an
+  action starts.
+- **No action is listed** while `manual_actions` is false, the state cannot be read, 20 000
+  identifiers are remembered or 1000 requests cannot be handled. A request that finds the state
+  unusable, or readable again, updates the summary at once; otherwise a change is seen within
+  30 s.
+- A summary that cannot be written is tried again at every pass, and said once in the logs. It
+  stops no request.
+- It says neither that an action is running nor that an hourly limit is reached: such a request
+  is refused with `busy` or `rate_limited`.
+
+Decided on 2026-11-27 (summary, 30 s and 2 minutes, countdown) and 2026-11-30 (empty list in the
+four cases above, `restart_allowed_at`).
+
+**Limits.** A stopped NURSE, or one that cannot start, leaves its last summary: STETHO may offer
+actions for up to 2 minutes. While the prescription folder cannot be read, no new summary is
+written. Actions stay listed while the state can be read but not written, although none can then
+start, and while NURSE stays busy because the end of an action cannot be written. A
+`restart_allowed_at` in the past, which can stay up to 30 s, blocks nothing. STETHO does not read
+it yet.
 
 ## Docker client
 
@@ -405,8 +441,8 @@ Decided on 2026-11-27.
 
 ### With the buttons
 
-- **NURSE present.** NURSE refreshes the summary of its catalogue every 30 s, also during a long
-  action. When it is missing or older than 2 minutes, no button is shown.
+- **NURSE present.** When the [summary](#catalogue-summary) is missing or older than 2 minutes,
+  no button is shown.
 - **Spacing of restarts.** The page shows the 120 s between two restarts with a
   **countdown** until a restart may be asked again. NURSE stays the one that decides.
 

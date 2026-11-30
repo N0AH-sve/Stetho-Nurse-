@@ -33,6 +33,7 @@ from nurse.records import (
     start_action,
     write_log,
     write_result,
+    write_summary,
 )
 from nurse.runner import Runner, timestamp
 from nurse.settings import ACTION_CODE, ACTION_TARGET, Action, Settings
@@ -50,6 +51,7 @@ MAX_REQUEST_BYTES = 4096
 MAX_PER_PASS = 20
 MAX_STUCK = 1000
 _PRUNE_EVERY = timedelta(minutes=1)
+SUMMARY_EVERY = timedelta(seconds=30)
 MAX_AGE = timedelta(minutes=5)
 MAX_ADVANCE = timedelta(minutes=1)
 RESTART_SPACING_SECONDS = 120  # between two restarts, of either kind and any origin
@@ -175,6 +177,8 @@ class Reception:
         self._pruned_at: datetime | None = None
         self._full_of_stuck = False
         self._state_failed = False  # said once, not every second
+        self._summarized_at: datetime | None = None  # `None`: the summary is to be written now
+        self._summary_failed = False
 
     def recover(self) -> None:
         """To call before the first request: answers what an interruption left unanswered.
@@ -213,6 +217,7 @@ class Reception:
         finally:
             os.close(folder)
         self._prune(bool(names))
+        self._summarize()
         return len(names)
 
     def collect(self) -> None:
@@ -275,8 +280,11 @@ class Reception:
         except StateError:
             if not self._state_failed:
                 _LOG.error("the state of NURSE cannot be read: every request is refused")
+                self._summarized_at = None
             self._state_failed = True
             return None
+        if self._state_failed:
+            self._summarized_at = None
         self._state_failed = False
         return state
 
@@ -295,6 +303,33 @@ class Reception:
             started = None if state is None else state.known_actions()
             prune_results(self._settings.results_dir, now.timestamp(), started)
             self._pruned_at = now
+
+    def _summarize(self) -> None:
+        """Publishes what STETHO needs for its buttons, every 30 s and on a known change.
+
+        While no action can be run, none is listed.
+        """
+        now = self._clock()
+        if self._summarized_at is not None and abs(now - self._summarized_at) < SUMMARY_EVERY:
+            return
+        state = None
+        if self._runner is not None and not self._full_of_stuck:
+            state = self._load()
+        if state is not None:
+            state.forget(int(now.timestamp()))
+            if len(state.handled) >= MAX_HANDLED:
+                state = None
+        try:
+            write_summary(self._settings.results_dir, summary(self._actions, state, now))
+        except OSError as error:
+            if not self._summary_failed:  # tried again at the next pass
+                # The message could hold a path of the installation.
+                _LOG.error("the catalogue summary cannot be written: %s", type(error).__name__)
+            self._summary_failed = True
+            self._summarized_at = None
+            return
+        self._summary_failed = False
+        self._summarized_at = now
 
     def _waiting(self, folder: int) -> list[str]:
         """The first names `<rx_id>.json` that are not folders. Anything else is left alone.
@@ -323,6 +358,8 @@ class Reception:
         full = len(still_stuck) >= MAX_STUCK
         if full and not self._full_of_stuck:
             _LOG.error("too many requests cannot be handled: nothing more is tried")
+        if full != self._full_of_stuck:
+            self._summarized_at = None
         self._full_of_stuck = full
         return [] if full else found
 
@@ -410,6 +447,7 @@ class Reception:
         start_action(self._settings.log_dir, state, asdict(request), launch, started_at)
         self._started = asdict(request), launch, started_at
         _LOG.info("action %s started: %s", request.rx_id, action.code)
+        self._summarized_at = None  # a restart changes when the next one may be asked
         self._runner.start(request.rx_id, action, request.target, before, started_at)
         return None
 
@@ -436,6 +474,36 @@ class Reception:
             maximum = self._settings.max_actions_per_hour
             reason = limit_reached(state, action, request.origin, maximum, int(now.timestamp()))
         return reason
+
+
+def summary(actions: Mapping[str, Action], state: State | None, now: datetime) -> dict[str, Any]:
+    """The `CatalogueSummary` of the API: never a command. Without a `state`, no action.
+
+    `state` must have forgotten what is older than an hour.
+    """
+    document: dict[str, Any] = {
+        "written_at": timestamp(now),
+        "actions_allowed": state is not None,
+        "restart_allowed_at": None,
+        "actions": [],
+    }
+    if state is None:
+        return document
+    restarts = [item.at for item in state.launches if item.restart]
+    if restarts:
+        allowed_at = max(restarts) + RESTART_SPACING_SECONDS
+        if allowed_at > now.timestamp():
+            document["restart_allowed_at"] = timestamp(datetime.fromtimestamp(allowed_at, UTC))
+    document["actions"] = [
+        {
+            "code": action.code,
+            "label": dict(action.labels),
+            "target": None if action.target is None else action.target.kind,
+            "restart": action.verify == RESTART_VERIFICATION,
+        }
+        for action in actions.values()
+    ]
+    return document
 
 
 def _has_ended(state: State, rx_id: str) -> bool:
