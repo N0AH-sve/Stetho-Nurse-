@@ -170,7 +170,7 @@ class Reception:
         self._runner = runner if settings.manual_actions else None
         self._unwritten = False  # the end of an action could not be written, said once
         # What was recorded for the running action, to record it again if the state loses it.
-        self._started: tuple[dict[str, object], Launch, str] | None = None
+        self._started: tuple[dict[str, Any], Launch, str] | None = None
         self._stuck: set[str] = set()  # files that could not be handled: not tried every second
         self._pruned_at: datetime | None = None
         self._full_of_stuck = False
@@ -216,41 +216,58 @@ class Reception:
         return len(names)
 
     def collect(self) -> None:
-        """Writes the result of the action that ended. Until it is written, NURSE stays busy."""
-        if self._runner is None or (result := self._runner.ended()) is None:
+        """Keeps the running action recorded, and writes its result once it ended.
+
+        Until it is written, NURSE stays busy.
+        """
+        if self._runner is None or self._started is None:
             return
+        result = self._runner.ended()
         state = self._load()
-        if state is None:
+        # Even before the end: neither a replay nor a restart may find the action unknown.
+        if state is None or not self._keep_recorded(state, self._started):
             return  # tried again at the next pass
-        rx_id = result["rx_id"]
-        if not self._write_end(state, result):
+        if result is None or not self._write_end(state, result):
             return
         self._unwritten = False
         self._started = None
         self._runner.written()
-        _LOG.info("action %s ended: %s", rx_id, result["status"])
+        _LOG.info("action %s ended: %s", result["rx_id"], result["status"])
+
+    def _keep_recorded(self, state: State, started: tuple[dict[str, Any], Launch, str]) -> bool:
+        """Records the action again when a restored copy of the state does not know it."""
+        rx_id = started[0]["rx_id"]
+        if rx_id in state.pending or _has_ended(state, rx_id):
+            return True
+        try:
+            start_action(self._settings.log_dir, state, *started)
+        except OSError as error:
+            self._say_unwritten(error)
+            return False
+        # With it come back what protects it from a replay and what counts in the limits.
+        _LOG.warning("action %s was gone from the state: recorded again", rx_id)
+        return True
 
     def _write_end(self, state: State, result: dict[str, Any]) -> bool:
         """Whether the end of the action is recorded."""
         rx_id = result["rx_id"]
         directories = self._settings.log_dir, self._settings.results_dir
         try:
-            if any(entry["result"]["rx_id"] == rx_id for entry in state.actions):
+            if _has_ended(state, rx_id):
                 write_log(self._settings.results_dir, state.log())  # a later step had failed
-                return True
-            if rx_id not in state.pending and self._started is not None:
-                # A copy of the state older than the start was restored while the action ran:
-                # recorded again, with what protects it from a replay and counts in the limits.
-                _LOG.warning("action %s was gone from the state: recorded again", rx_id)
-                start_action(self._settings.log_dir, state, *self._started)
-            finish_action(*directories, state, result, int(self._clock().timestamp()))
+            else:
+                finish_action(*directories, state, result, int(self._clock().timestamp()))
         except OSError as error:
-            if not self._unwritten:
-                _LOG.error("the end of an action cannot be written: %s", type(error).__name__)
-            self._unwritten = True
+            self._say_unwritten(error)
             # Only the public log may be missing once the state lists the action as ended.
-            return any(entry["result"]["rx_id"] == rx_id for entry in state.actions)
+            return _has_ended(state, rx_id)
         return True
+
+    def _say_unwritten(self, error: OSError) -> None:
+        if not self._unwritten:
+            # The message could hold a path of the installation.
+            _LOG.error("a running action cannot be written: %s", type(error).__name__)
+        self._unwritten = True
 
     def _load(self) -> State | None:
         try:
@@ -333,7 +350,9 @@ class Reception:
         now: datetime,
     ) -> None:
         seconds = int(now.timestamp())
-        answered = result_path(self._settings.results_dir, rx_id).exists()
+        # The running action is known even when a state just restored does not list it.
+        running = self._started is not None and rx_id == self._started[0]["rx_id"]
+        answered = running or result_path(self._settings.results_dir, rx_id).exists()
         if state is not None:
             actions = state.known_actions()
             answered = answered or rx_id in actions
@@ -417,6 +436,10 @@ class Reception:
             maximum = self._settings.max_actions_per_hour
             reason = limit_reached(state, action, request.origin, maximum, int(now.timestamp()))
         return reason
+
+
+def _has_ended(state: State, rx_id: str) -> bool:
+    return any(entry["result"]["rx_id"] == rx_id for entry in state.actions)
 
 
 def _refused(rx_id: str, reason: str, now: datetime) -> Entry:

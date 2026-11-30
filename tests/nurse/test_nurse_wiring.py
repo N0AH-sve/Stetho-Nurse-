@@ -379,6 +379,60 @@ def test_an_action_gone_from_a_restored_state_is_recorded_again(
     assert result(tmp_path)["status"] == "done"
 
 
+def restored_during_an_action(tmp_path: Path) -> Nurse:
+    """Both state files go back to what they were before the start."""
+    nurse = Nurse(tmp_path)
+    names = ["state.json", "started.json"]
+    older = {name: (tmp_path / "log" / name).read_bytes() for name in names}
+    nurse.send()
+    for name, content in older.items():
+        (tmp_path / "log" / name).write_bytes(content)
+    return nurse
+
+
+def test_a_replay_after_a_restore_gets_no_answer_while_the_action_runs(tmp_path: Path) -> None:
+    nurse = restored_during_an_action(tmp_path)
+    nurse.send()
+    assert not has_result(tmp_path)
+    assert list(nurse.state().pending) == ["rx-1"]
+    assert len(nurse.state().launches) == 1
+    assert len(nurse.waiting) == 1
+
+
+def test_a_restart_after_a_restore_does_not_run_the_action_again(tmp_path: Path) -> None:
+    nurse = restored_during_an_action(tmp_path)
+    nurse.reception.run_once()  # the action has not ended
+
+    again = Nurse(tmp_path)
+    again.reception.recover()
+    again.send()
+    assert result(tmp_path)["status"] == "unverified"
+    assert not again.waiting
+
+
+def test_a_replay_gets_no_answer_while_the_action_cannot_be_recorded_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    nurse = restored_during_an_action(tmp_path)
+    start = reception_module.__dict__["start_action"]
+
+    def fail(*_: object) -> None:
+        raise OSError("made-up")
+
+    monkeypatch.setattr(reception_module, "start_action", fail)
+    nurse.send()
+    nurse.finish()
+    assert not has_result(tmp_path)
+    assert len(nurse.waiting) == 0
+    assert caplog.text.count("cannot be written") == 1
+
+    monkeypatch.setattr(reception_module, "start_action", start)
+    nurse.reception.run_once()
+    assert result(tmp_path)["status"] == "done"
+    assert len(nurse.execution.runs) == 1
+    assert len(nurse.state().launches) == 1
+
+
 @pytest.mark.parametrize(
     ("failing", "name", "stays_busy"),
     [

@@ -151,8 +151,11 @@ minutes. A refused request does not count.
   tries again every second and stays busy. A public log that alone cannot be written does not
   keep it busy: a later refusal, ended action or start of NURSE writes it again.
 - **A state restored during an action.** If the restored copy is older than the start, NURSE
-  records the action again before writing its end, so that it still counts and cannot be
-  replayed.
+  records the action again at its next pass, without waiting for its end, so that it still
+  counts and cannot be replayed. Its identifier gets no other answer meanwhile. **Limits:** a
+  NURSE stopped before that pass, or unable to write it, forgets the action, which a replay
+  could then run again. A copy taken during an earlier action lists it as waiting again: at the
+  next start it may be answered a second time, with a second line in the journal of the actions.
 - **An unexpected error** during an action gives `unverified`: what was done is unknown. Only its
   type is logged.
 - **A stop** of NURSE does not wait for the action. One that just ended keeps its result;
@@ -254,8 +257,10 @@ leaves the requests waiting.
   If that file cannot be read either, or is missing, no result file is written at all: NURSE
   creates it at its first start. The same protection applies when too many identifiers are
   remembered. **Limit:** such requests get no answer on the page.
-- A request whose action could not be recorded as started is later a `duplicate`, without result
-  file. Nothing was run.
+- When the start of an action cannot be saved, nothing runs and the request is left in place.
+  After a restart, it depends on what was saved. Nothing: it is checked again, and **may run**
+  while it has not expired. Its identifier only: it is a `duplicate`, without result file. The
+  whole start, when only the last sync failed: it is answered `unverified`.
 - A request that was only being refused when NURSE stopped is answered `duplicate`: nothing was
   run.
 - Once the interrupted actions are answered, a public log that cannot be written does not stop
