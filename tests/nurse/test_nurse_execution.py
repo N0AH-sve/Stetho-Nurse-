@@ -6,9 +6,9 @@ from pathlib import Path
 import pytest
 
 from nurse.docker import Docker, DockerError, ExecState, Failure, Output
-from nurse.execution import Execution, Outcome
+from nurse.execution import _VERDICTS, Execution, Outcome
 from nurse.proof import Before, HermesProof
-from nurse.settings import Action, load_catalogue
+from nurse.settings import VERIFICATIONS, Action, load_catalogue
 
 ROOT = Path(__file__).parents[2]
 COMMANDS = ROOT / "tests" / "fixtures" / "hermes-0.21" / "commands"
@@ -68,17 +68,18 @@ class FakeDocker:
         self.failures: dict[str, Failure] = {}
         self.calls: list[tuple[object, ...]] = []
         self.clock: Clock | None = None
-        self.lasts = 0.0  # how long preparing the command takes
+        self.lasts: dict[str, float] = {}  # how long a call takes
+        self.later: list[ExecState] = []  # what the next readings of the state give
 
     def _call(self, *call: object) -> None:
         self.calls.append(call)
+        if self.clock:
+            self.clock.seconds += self.lasts.get(str(call[0]), 0)
         if failure := self.failures.get(str(call[0])):
             raise DockerError(failure)
 
     def create_exec(self, argv: Sequence[str], user: str, seconds: float) -> str:
         self._call("create", list(argv), user, seconds)
-        if self.clock:
-            self.clock.seconds += self.lasts
         return EXEC
 
     def run_exec(self, exec_id: str, seconds: float) -> Output:
@@ -90,7 +91,10 @@ class FakeDocker:
         self._call("inspect", exec_id, seconds)
         if isinstance(self.state, Failure):
             raise DockerError(self.state)
-        return self.state
+        state = self.state
+        if self.later:
+            self.state = self.later.pop(0)
+        return state
 
     def restart_container(self, seconds: float) -> None:
         self._call("restart", seconds)
@@ -163,10 +167,90 @@ def test_the_delay_of_the_command_includes_its_preparation() -> None:
     written, _ = fixture("cron-pause-succeeded")
     docker = FakeDocker(written, ExecState(False, 0))
     clock = Clock()
-    docker.clock, docker.lasts = clock, 12
+    docker.clock, docker.lasts = clock, {"create": 12}
     execution = Execution(docker, FakeProof(), clock.now, clock.monotonic, clock.sleep)
     execution.run(ACTIONS["PAUSE_JOB"], JOB, ())
     assert docker.calls[1] == ("run", EXEC, 18)
+
+
+@pytest.mark.parametrize(
+    ("code", "lasts", "since"),
+    [
+        ("PAUSE_JOB", {"create": 12, "run": 7}, 12),
+        ("RESTART_CONTAINER", {"restart": 40}, 0),
+    ],
+)
+def test_the_effect_is_looked_for_since_just_before_the_run(
+    code: str, lasts: dict[str, float], since: int
+) -> None:
+    written, _ = fixture(SUCCESS.get(code, "gateway-restart-passed-on"))
+    docker = FakeDocker(written, ExecState(False, 0))
+    clock, proof = Clock(), FakeProof()
+    docker.clock, docker.lasts = clock, lasts
+    execution = Execution(docker, proof, clock.now, clock.monotonic, clock.sleep)
+    execution.run(ACTIONS[code], TARGETS[code], ())
+    assert proof.readings[0][3] == START + timedelta(seconds=since)
+
+
+def test_a_command_that_docker_ends_a_moment_later_is_done() -> None:
+    written, _ = fixture("cron-pause-succeeded")
+    docker = FakeDocker(written, ExecState(True, None))
+    docker.later = [ExecState(True, None), ExecState(False, 0)]
+    clock = Clock()
+    execution = Execution(docker, FakeProof(), clock.now, clock.monotonic, clock.sleep)
+    assert execution.run(ACTIONS["PAUSE_JOB"], JOB, ()).status == "done"
+    assert docker.names() == ["create", "run", "inspect", "inspect", "inspect"]
+
+
+def test_a_command_still_running_when_the_delay_ends_is_a_timeout() -> None:
+    outcome, docker, proof, clock = execute("PAUSE_JOB", state=ExecState(True, None))
+    assert outcome == Outcome("timeout", anomaly="action_timeout")
+    assert sum(clock.pauses) == ACTIONS["PAUSE_JOB"].timeout_seconds
+    assert docker.names().count("run") == 1
+    assert not proof.readings
+
+
+@pytest.mark.parametrize("complete", [True, False])
+def test_the_state_is_read_with_its_own_delay(complete: bool) -> None:
+    written, _ = fixture("cron-pause-succeeded")
+    written = Output(written.stdout, written.stderr, False, complete)
+    docker = FakeDocker(written, ExecState(False, 0))
+    clock = Clock()
+    docker.clock, docker.lasts = clock, {"run": 500}
+    execution = Execution(docker, FakeProof(), clock.now, clock.monotonic, clock.sleep)
+    execution.run(ACTIONS["PAUSE_JOB"], JOB, ())
+    assert docker.calls[-1] == ("inspect", EXEC, 10)
+
+
+def test_a_preparation_that_takes_the_whole_delay_leaves_none_to_run() -> None:
+    docker = FakeDocker(output(), ExecState(False, 0))
+    clock = Clock()
+    docker.clock, docker.lasts = clock, {"create": 31}
+    execution = Execution(docker, FakeProof(), clock.now, clock.monotonic, clock.sleep)
+    execution.run(ACTIONS["PAUSE_JOB"], JOB, ())
+    # The client sends nothing without time left: it then says that nothing happened.
+    assert docker.calls[1] == ("run", EXEC, -1)
+
+
+@pytest.mark.parametrize(
+    ("code", "target"),
+    [
+        ("RERUN_JOB", None),
+        ("RERUN_JOB", "--help"),
+        ("UNBLOCK_KANBAN_TASK", JOB),
+        ("RESTART_GATEWAY", JOB),
+        ("RESTART_CONTAINER", JOB),
+    ],
+)
+def test_nothing_is_sent_with_a_target_that_does_not_fit(code: str, target: str | None) -> None:
+    docker = FakeDocker(output(), ExecState(False, 0))
+    with pytest.raises(ValueError, match="target"):
+        Execution(docker, FakeProof()).run(ACTIONS[code], target, ())
+    assert not docker.calls
+
+
+def test_only_the_restart_of_the_gateway_has_no_verdict() -> None:
+    assert set(VERIFICATIONS) - set(_VERDICTS) == {"gateway_restarted"}
 
 
 def test_a_restart_of_the_container_with_its_proof_is_done() -> None:
@@ -243,8 +327,16 @@ def test_an_exit_code_other_than_zero_is_failed_whatever_the_output(code: str) -
 def test_a_job_handed_over_to_the_scheduler_is_unverified_at_once() -> None:
     written = output("It will run on the next scheduler tick.\n")
     outcome, _, proof, _ = execute("RERUN_JOB", written)
-    assert (outcome.status, outcome.verified) == ("unverified", False)
+    assert outcome == Outcome(
+        "unverified",
+        exit_code=0,
+        output_excerpt="It will run on the next scheduler tick.",
+        anomaly="action_unverified",
+        verified=False,
+    )
     assert not proof.readings
+    outcome, *_ = execute("RERUN_JOB", written, ExecState(False, 1))
+    assert outcome.status == "failed"
 
 
 @pytest.mark.parametrize(
@@ -330,6 +422,8 @@ def test_a_lost_restart_is_never_done(failure: Failure) -> None:
         (ExecState(False, 1), "unverified", 1),
         (ExecState(False, None), "unverified", None),
         (Failure.LOST, "unverified", None),
+        (Failure.DENIED, "unverified", None),
+        (Failure.UNREACHABLE, "unverified", None),
     ],
 )
 @pytest.mark.parametrize("how", ["failure", "cut output"])
@@ -350,9 +444,10 @@ def test_a_lost_command_is_never_done(
 @pytest.mark.parametrize(
     ("state", "status"),
     [
-        (ExecState(True, None), "timeout"),
         (ExecState(False, None), "unverified"),
         (Failure.TIMEOUT, "unverified"),
+        (Failure.DENIED, "unverified"),
+        (Failure.UNREACHABLE, "unverified"),
     ],
 )
 def test_without_the_exit_code_a_complete_output_proves_nothing(

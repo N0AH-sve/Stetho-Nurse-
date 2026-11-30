@@ -145,8 +145,17 @@ class Execution:
 
         The caller has checked the request, noted `before` and recorded the action as started.
         """
-        run = _Run(action, target, before, self._clock())
-        return self._restart(run) if action.argv is None else self._command(run)
+        # The target becomes an argument of the command: never one that was not checked.
+        allowed = (
+            target is None
+            if action.target is None
+            else (target is not None and action.target.allows(target))
+        )
+        if not allowed:
+            raise ValueError("the target does not fit the action")
+        if action.argv is None:
+            return self._restart(_Run(action, target, before, self._clock()))
+        return self._command(action, target, before)
 
     def _restart(self, run: _Run) -> Outcome:
         try:
@@ -158,15 +167,16 @@ class Execution:
             return _timed_out() if error.failure is Failure.TIMEOUT else _unverified()
         return self._prove(run, Outcome("done", verified=True))
 
-    def _command(self, run: _Run) -> Outcome:
-        action = run.action
-        argv = [str(run.target) if item == TARGET_MARK else item for item in action.argv or ()]
+    def _command(self, action: Action, target: str | None, before: Before) -> Outcome:
+        argv = [str(target) if item == TARGET_MARK else item for item in action.argv or ()]
         deadline = self._monotonic() + action.timeout_seconds
         try:
             exec_id = self._docker.create_exec(argv, str(action.user), action.timeout_seconds)
         except DockerError as error:
             # Preparing a command runs nothing, whatever happened.
             return _refused(_NOTHING_RAN.get(error.failure, "docker_failed"))
+        # Taken once the command is ready: an effect that came before is not its own.
+        run = _Run(action, target, before, self._clock())
         try:
             output = self._docker.run_exec(exec_id, deadline - self._monotonic())
         except DockerError as error:
@@ -177,7 +187,7 @@ class Execution:
             return self._lost(exec_id)
         if not output.complete:
             return self._lost(exec_id)
-        return self._judge(run, exec_id, output)
+        return self._judge(run, exec_id, output, deadline)
 
     def _state(self, exec_id: str) -> ExecState | None:
         try:
@@ -192,10 +202,19 @@ class Execution:
             return _unverified()
         return _timed_out() if state.running else _unverified(state.exit_code)
 
-    def _judge(self, run: _Run, exec_id: str, output: Output) -> Outcome:
-        state = self._state(exec_id)
+    def _ended_state(self, exec_id: str, deadline: float) -> ExecState | None:
+        """The output ended: Docker may need a moment to say that the command did too."""
+        while (state := self._state(exec_id)) is not None and state.running:
+            left = deadline - self._monotonic()
+            if left <= 0:
+                break
+            self._sleep(min(_POLL_SECONDS, left))
+        return state
+
+    def _judge(self, run: _Run, exec_id: str, output: Output, deadline: float) -> Outcome:
+        state = self._ended_state(exec_id, deadline)
         if state is not None and state.running:
-            return _timed_out()  # the output ended and the command goes on
+            return _timed_out()  # the delay is over and the command goes on
         if state is None or state.exit_code is None:
             return _unverified()
         code = state.exit_code

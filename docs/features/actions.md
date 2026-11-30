@@ -312,14 +312,15 @@ A command is judged in this order. The first line that applies wins.
 
 | Case | Status | Anomaly |
 | --- | --- | --- |
-| Docker gives no exit code, or still runs the command | `timeout` if it runs, else `unverified` | `action_timeout` or `action_unverified` |
+| Docker gives no exit code, or still runs the command when its delay ends | `timeout` if it runs, else `unverified` | `action_timeout` or `action_unverified` |
 | Exit code other than 0, or a verdict of failure | `failed` | `action_failed` |
 | The job was only handed over to the scheduler | `unverified`, without waiting for the proof | `action_unverified` |
 | The expected success line is missing, even if the effect is there | `unexpected` | `action_unexpected_output` |
 | No proof within `verify_timeout_seconds`, read every 2 s | `unverified` | `action_unverified` |
 | The effect is there | `done` | None |
 
-The proof is read only once the command has ended. A restart of the container has no command: once
+When the output has ended and Docker still says that the command runs, its state is read again
+every 2 s until its delay ends. The proof is read only once the command has ended. A restart of the container has no command: once
 Docker has restarted it, only the proof counts.
 
 **Verdicts.** The lines are in the code, by `verify`, and rest on the
