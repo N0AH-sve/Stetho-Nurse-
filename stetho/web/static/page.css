@@ -47,7 +47,7 @@ summary { cursor: pointer; }
 .actions p { margin: .75rem 0 0; display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; }
 .actions button, .choices button { font: inherit; padding: .4rem .9rem; border-radius: .35rem;
   border: 1px solid var(--ink); background: var(--paper); color: var(--ink); cursor: pointer; }
-.actions button:disabled { color: var(--soft); border-color: var(--line); cursor: default; }
+.actions button:disabled, .actions button[aria-disabled="true"] { color: var(--soft); border-color: var(--line); cursor: default; }
 .wait { color: var(--soft); font-size: .85rem; }
 /* An element with a display of its own must still hide. */
 [hidden] { display: none !important; }

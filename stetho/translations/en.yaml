@@ -157,6 +157,8 @@ page:
       unverified: "The effect of the action cannot be seen. Check Hermes before trying again."
       lost: "This request can no longer be followed. Check Hermes before trying again."
       unknown: "No answer for now: the request may have been sent. Check before trying again."
+      unreadable: "Sent. Its result cannot be read for now."
+      withdrawn: "Nothing was sent: the page no longer offers this action for now."
       not_sent: "The request was not sent."
     reason:
       invalid_request: "The request is not valid."

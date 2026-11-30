@@ -44,16 +44,28 @@ The page is at the root address of STETHO.
 - **Confirmation.** A click opens a dialog of the page: the action, the card or element that
   offers it, for a restart that Hermes will be interrupted a moment, and that NURSE checks the
   request again. Cancel has the focus, and Escape cancels. Nothing is sent before the
-  confirmation.
+  confirmation. Screen readers get the warning as the description of the dialog.
+- **A confirmation does not outlive its button.** If a refresh, successful or not, leaves the
+  button absent, hidden or counting down, the dialog closes and a line says that nothing was
+  sent. This is checked again just before the sending. **Limit:** between two readings, up to
+  30 s apart, the page cannot know that Hermes changed.
+- **No confirmation by accident.** The second click of a double click, and any click during the
+  first 0.6 s of the dialog, do not confirm.
+- **Focus.** When the dialog closes, the focus returns to its button, even after a refresh.
 - **Requests.** At the top of the page, one line for each request of this tab: sent, then the
   result, with the reason of a refusal. It is outside what a refresh replaces. The request is
-  sent once, never again; its result is asked every 2 s while it is `queued`, and a failed
-  reading is tried again. The page is read again 3 s after the sending, once NURSE had time to
-  start a restart, and at the end of the request.
+  sent once, never again; its result is asked every 2 s while it is `queued`. A failed reading
+  is tried again, less and less often, down to every 30 s. The page is read again 3 s after the
+  sending, once NURSE had time to start a restart, and at the end of the request; if a reading is
+  in progress, another one follows it. While a request is being sent, the buttons are greyed. A
+  line is rewritten only when its words change.
 - **In sight.** A new line scrolls the page to itself when it is out of sight. Later changes of
   the line do not move the page.
-- **Words.** An answer that does not come is never shown as a refusal: the request may have been
-  sent, and the line says to check before trying again.
+- **Words.** "Not sent" is said only when the token could not be read, or for an error of STETHO
+  that proves that nothing was written: its known code with its expected status. Any other answer,
+  such as an error of a proxy or `internal_error`, and no answer, say that the request **may have
+  been sent** and to check before trying again. Once accepted, a result that cannot be read is
+  said to be that of a sent request.
 - **Limits.** A reload of the page forgets the lines, although the actions go on. A countdown can lag in a hidden tab until the next refresh.
 
 ## Rendering and refresh
@@ -102,7 +114,9 @@ scrolling, the return to normal, and a 390 pixel wide screen. On 2026-11-30, wit
 reception of NURSE and a made-up execution: the notice with and without the script, the dialog,
 cancelling, one request for a double click, the countdown, the following of an action and of a
 refusal, the texts and hidden buttons offline, the focus kept on a button, and the 390 pixel
-screen, where a new line comes into sight from further down. The other outcomes of a request were not tried. Repeat this after a change of the
+screen, where a new line comes into sight from further down. Then, with real mouse events: a
+double click over the confirm button, a button withdrawn while the dialog is open, an error of a
+proxy, and the focus after a refresh. The other outcomes of a request were not tried. Repeat this after a change of the
 script.
 
 ## Decisions

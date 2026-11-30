@@ -1,5 +1,6 @@
 """The buttons of the status page, as the server renders them. The script is only read."""
 
+import ast
 import json
 import re
 from datetime import timedelta
@@ -7,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from test_api import NOW, Api, FakeSensor, config, result, run_probe
+from test_api import CONTRACT, NOW, Api, FakeSensor, config, result, run_probe
 
 from nurse import reception as nurse_reception
 from stetho.results import Item, Status
@@ -231,18 +232,42 @@ def test_every_text_the_script_asks_for_is_on_the_page(tmp_path: Path, language:
         assert name in given
 
 
-def test_every_refusal_of_nurse_has_a_text() -> None:
-    source = Path(nurse_reception.__file__).parent
-    found: set[str] = set()
-    reception = (source / "reception.py").read_text(encoding="utf-8")
-    found |= set(re.findall(r'(?:return|reason =) "([a-z_]+)"', reception))
-    hermes = (source / "hermes.py").read_text(encoding="utf-8")
-    found |= set(re.findall(r'"(state_unreadable|target_not_found|not_relevant)"', hermes))
-    execution = (source / "execution.py").read_text(encoding="utf-8")
-    found |= set(re.findall(r'"(docker_unreachable|docker_failed|proxy_denied)"', execution))
+def strings(node: ast.AST) -> set[str]:
+    return {
+        item.value
+        for item in ast.walk(node)
+        if isinstance(item, ast.Constant)
+        and isinstance(item.value, str)
+        and re.fullmatch(r"[a-z]+(_[a-z]+)+|busy|expired|duplicate", item.value)
+    }
 
-    assert len(found) >= 15
-    assert found <= set(routes._REFUSAL_REASONS)
+
+def refusals_of_nurse() -> set[str]:
+    """Read in the code of NURSE, so that a new reason cannot be forgotten."""
+    folder = Path(nurse_reception.__file__).parent
+    found: set[str] = set()
+    for node in ast.walk(ast.parse((folder / "reception.py").read_text("utf-8"))):
+        if isinstance(node, ast.Return) and isinstance(node.value, ast.Constant):
+            found |= strings(node.value)
+        if isinstance(node, ast.Assign) and [ast.unparse(t) for t in node.targets] == ["reason"]:
+            found |= strings(node.value)
+    # The reasons of Hermes are constants of the module.
+    for node in ast.parse((folder / "hermes.py").read_text("utf-8")).body:
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant):
+            found |= strings(node.value)
+    for node in ast.walk(ast.parse((folder / "execution.py").read_text("utf-8"))):
+        if isinstance(node, ast.Call) and ast.unparse(node.func) == "_refused":
+            found |= strings(node)
+        if isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == "_NOTHING_RAN":
+            found |= strings(node.value)
+    return found
+
+
+def test_every_refusal_of_nurse_has_a_text() -> None:
+    found = refusals_of_nurse()
+
+    assert {"busy", "not_relevant", "state_unreadable", "docker_failed", "proxy_denied"} <= found
+    assert found == set(routes._REFUSAL_REASONS) - {"other"}
 
 
 def test_the_script_sends_a_request_once_and_only_after_the_confirmation() -> None:
@@ -251,6 +276,9 @@ def test_the_script_sends_a_request_once_and_only_after_the_confirmation() -> No
     assert script.count('method: "POST"') == 1
     assert script.count("runAsked()") == 2  # its definition, and the button of the dialog
     assert script.count("send(request)") == 2
+    # Checked again just before the sending, and never on the second click of one gesture.
+    assert "if (!stillOffered(request)) {" in script
+    assert "event.detail <= 1 && performance.now() - opened.at >= ARM_MS" in script
     assert "confirm(" not in script  # never a dialog of the browser
 
 
@@ -259,3 +287,23 @@ def test_only_a_new_line_moves_the_page() -> None:
 
     assert script.count("scrollIntoView") == 1
     assert 'line.scrollIntoView({ block: "nearest" })' in script
+
+
+def test_not_sent_is_said_only_for_the_errors_of_stetho_that_write_nothing() -> None:
+    script = (STATIC / "page.js").read_text(encoding="utf-8")
+    table = script.split("const NOT_SENT = {")[1].split("};")[0]
+    named = set(re.findall(r'"([a-z_]+)"', table))
+    codes = set(CONTRACT["components"]["schemas"]["Error"]["properties"]["code"]["enum"])
+
+    # `internal_error` leaves a doubt; `not_found` cannot answer a submission.
+    assert named == codes - {"internal_error", "not_found"}
+    assert "504" not in table
+
+
+def test_the_warning_of_the_dialog_is_part_of_its_description(page: Page) -> None:
+    html = page.html()
+    described = html.split('<div id="confirm-description">')[1].split("</div>")[0]
+
+    assert 'aria-describedby="confirm-description"' in html
+    assert "data-confirm-subject" in described
+    assert "data-confirm-restart" in described

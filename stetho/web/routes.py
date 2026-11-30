@@ -47,6 +47,8 @@ _OUTCOMES = (
     "unverified",
     "lost",
     "unknown",
+    "unreadable",
+    "withdrawn",
     "not_sent",
 )
 _REFUSAL_REASONS = (

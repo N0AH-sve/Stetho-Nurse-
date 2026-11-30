@@ -7,10 +7,25 @@ const REFRESH_MS = 30000;
 const TIMEOUT_MS = 10000;
 const FOLLOW_MS = 2000;
 const TAKEN_MS = 3000; // NURSE reads the requests every second
+const SLOWEST_MS = 30000; // between two readings of a result that keep failing
+// A second click of the gesture that opened the dialog must not confirm it.
+const ARM_MS = 600;
+// The only answers that prove that nothing was written for NURSE: the errors of STETHO.
+const NOT_SENT = {
+  400: ["invalid_request", "invalid_host"],
+  401: ["unauthorized"],
+  403: ["cross_site", "csrf_invalid", "requester_unknown"],
+  405: ["method_not_allowed"],
+  413: ["payload_too_large"],
+  415: ["unsupported_media_type"],
+  503: ["actions_unavailable"],
+};
 let asked = null; // the button whose action waits for a confirmation
+let opened = { key: null, at: 0 }; // the button that opened the dialog, and when
 let sending = false;
 let sort = { column: "status", descending: false };
 let refreshing = false;
+let refreshAgain = false;
 
 function sortProblems() {
   const table = document.getElementById("problems");
@@ -69,6 +84,7 @@ function show(fresh) {
   });
   // Without scrolling: the reader may be far from the focused control.
   if (focused) content.querySelector(focused)?.focus({ preventScroll: true });
+  checkAsked();
 }
 
 function text(name) {
@@ -90,7 +106,35 @@ function setOutdated(outdated) {
   content.querySelectorAll("[data-actions]").forEach((element) => {
     element.hidden = true;
   });
+  checkAsked();
+}
+
+function buttonOf(key) {
+  return document.querySelector(`#content button[data-focus="${CSS.escape(key)}"]`);
+}
+
+// Whether the page still offers what the dialog asks about, and would let it be asked now.
+function stillOffered(request) {
+  const button = buttonOf(request.key);
+  return (
+    button !== null &&
+    button.dataset.action === request.action &&
+    !button.closest("[data-actions]").hidden &&
+    !("until" in button.dataset)
+  );
+}
+
+function sayWithdrawn(request) {
+  newLine(request).textContent = text("outcome-withdrawn");
+}
+
+// A confirmation must not outlive its button: Hermes may have recovered meanwhile.
+function checkAsked() {
+  if (!asked || stillOffered(asked)) return;
+  const request = asked;
+  asked = null;
   document.getElementById("confirm").close();
+  sayWithdrawn(request);
 }
 
 // The buttons stay hidden without this script.
@@ -101,6 +145,14 @@ function startActions() {
   });
   document.querySelectorAll("#content button[data-wait]").forEach((button) => {
     button.dataset.until = String(now + Number(button.dataset.wait) * 1000);
+  });
+  markSending();
+}
+
+// While a request is being sent, no other can be asked. `aria-disabled` keeps the focus.
+function markSending() {
+  document.querySelectorAll("#content button[data-action]").forEach((button) => {
+    button.setAttribute("aria-disabled", String(sending));
   });
 }
 
@@ -122,7 +174,13 @@ function countDown() {
 
 function confirmAction(button) {
   const dialog = document.getElementById("confirm");
-  asked = { action: button.dataset.action, label: button.dataset.label, subject: button.dataset.subject };
+  asked = {
+    key: button.dataset.focus,
+    action: button.dataset.action,
+    label: button.dataset.label,
+    subject: button.dataset.subject,
+  };
+  opened = { key: asked.key, at: performance.now() };
   dialog.querySelector("#confirm-title").textContent = asked.label;
   dialog.querySelector("[data-confirm-subject]").textContent = asked.subject;
   dialog.querySelector("[data-confirm-restart]").hidden = !button.hasAttribute("data-restart");
@@ -147,74 +205,85 @@ function fetchJson(address, options = {}) {
   return fetch(address, { cache: "no-store", signal: AbortSignal.timeout(TIMEOUT_MS), ...options });
 }
 
-async function errorMessage(response) {
+// The message of an error of STETHO that proves that nothing was written, or `null`. Anything
+// else, such as an error of a proxy, leaves a doubt.
+async function refusalMessage(response) {
   try {
-    return String((await response.json()).message ?? "");
+    const error = await response.json();
+    const known = NOT_SENT[response.status]?.includes(error.code);
+    return known && typeof error.message === "string" ? error.message : null;
   } catch {
-    return "";
+    return null;
   }
+}
+
+// Written only on a change: a screen reader would otherwise say it again at each reading.
+function say(message, words) {
+  if (message.textContent !== words) message.textContent = words;
 }
 
 // The request is sent once, never again: after a doubt, only its follow-up goes on.
 async function send(request) {
   const message = newLine(request);
-  message.textContent = text("outcome-sending");
+  say(message, text("outcome-sending"));
   let token;
   try {
     const response = await fetchJson("api/v1/csrf-token");
     if (!response.ok) throw new Error("refused");
     token = (await response.json()).token;
   } catch {
-    message.textContent = text("outcome-not_sent");
+    say(message, text("outcome-not_sent"));
     return;
   }
-  let response;
   try {
-    response = await fetchJson("api/v1/prescriptions", {
+    const response = await fetchJson("api/v1/prescriptions", {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-CSRF-Token": token },
       body: JSON.stringify({ action: request.action }),
     });
     if (response.status !== 202) {
-      const reason = await errorMessage(response);
-      // Without a message of STETHO, such as an error of the proxy, nothing is certain.
-      message.textContent = reason ? `${text("outcome-not_sent")} ${reason}` : text("outcome-unknown");
+      const reason = await refusalMessage(response);
+      say(message, reason === null ? text("outcome-unknown") : `${text("outcome-not_sent")} ${reason}`);
       return;
     }
     const identifier = (await response.json()).rx_id;
-    message.textContent = text("outcome-queued");
-    follow(identifier, message);
+    if (typeof identifier !== "string") throw new Error("unexpected answer");
+    say(message, text("outcome-queued"));
+    follow(identifier, message, FOLLOW_MS);
   } catch {
-    message.textContent = text("outcome-unknown");
+    say(message, text("outcome-unknown"));
   }
 }
 
 function describeResult(result) {
-  const outcome = text(`outcome-${result.status}`) || text("outcome-unknown");
+  const outcome = text(`outcome-${result.status}`) || text("outcome-unreadable");
   if (result.status !== "refused") return outcome;
   return `${outcome} ${text(`reason-${result.refusal_reason}`) || text("reason-other")}`;
 }
 
-function follow(identifier, message) {
+// The request is known to be sent: only its result may be missing.
+function follow(identifier, message, delay) {
   setTimeout(async () => {
+    let next = FOLLOW_MS;
     try {
       const response = await fetchJson(`api/v1/prescriptions/${encodeURIComponent(identifier)}`);
       if (response.status === 404) {
-        message.textContent = text("outcome-lost");
+        say(message, text("outcome-lost"));
         return;
       }
       if (!response.ok) throw new Error("refused");
       const result = await response.json();
-      message.textContent = describeResult(result);
+      say(message, describeResult(result));
       if (result.status !== "queued") {
         refresh();
         return;
       }
     } catch {
-      message.textContent = text("outcome-unknown");
+      say(message, text("outcome-unreadable"));
+      next = Math.min(delay * 2, SLOWEST_MS);
     }
-    follow(identifier, message);
-  }, FOLLOW_MS);
+    follow(identifier, message, next);
+  }, delay);
 }
 
 async function runAsked() {
@@ -222,18 +291,27 @@ async function runAsked() {
   asked = null;
   document.getElementById("confirm").close();
   if (!request || sending) return;
+  if (!stillOffered(request)) {
+    sayWithdrawn(request);
+    return;
+  }
   sending = true;
+  markSending();
   try {
     await send(request);
     // A restart that starts changes what may be asked: read once NURSE had time to take it.
     setTimeout(refresh, TAKEN_MS);
   } finally {
     sending = false;
+    markSending();
   }
 }
 
 async function refresh() {
-  if (refreshing) return;
+  if (refreshing) {
+    refreshAgain = true; // the reading in progress may be older than what asked for this one
+    return;
+  }
   refreshing = true;
   try {
     const response = await fetch("./", { cache: "no-store", signal: AbortSignal.timeout(TIMEOUT_MS) });
@@ -248,19 +326,35 @@ async function refresh() {
     setOutdated(true);
   } finally {
     refreshing = false;
+    if (refreshAgain) {
+      refreshAgain = false;
+      refresh();
+    }
   }
 }
 
 document.addEventListener("click", (event) => {
   const action = event.target.closest("button[data-action]");
   if (action && !action.disabled && !sending) confirmAction(action);
-  if (event.target.closest("#confirm [data-cancel]")) document.getElementById("confirm").close();
-  if (event.target.closest("#confirm [data-run]")) runAsked();
+  if (event.target.closest("#confirm [data-cancel]")) {
+    asked = null;
+    document.getElementById("confirm").close();
+  }
+  // `detail` counts the clicks of one gesture; the delay covers what does not count them.
+  const confirmed = event.detail <= 1 && performance.now() - opened.at >= ARM_MS;
+  if (event.target.closest("#confirm [data-run]") && confirmed) runAsked();
   const button = event.target.closest("button[data-sort]");
   if (!button) return;
   const column = button.dataset.sort;
   sort = { column, descending: sort.column === column && !sort.descending };
   sortProblems();
+});
+const dialog = document.getElementById("confirm");
+// Escape closes without a click: nothing waits for a confirmation any more.
+dialog.addEventListener("close", () => {
+  if (!dialog.open) asked = null;
+  // A refresh may have replaced the button that had the focus.
+  if (opened.key !== null) buttonOf(opened.key)?.focus({ preventScroll: true });
 });
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) refresh();

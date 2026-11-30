@@ -114,11 +114,13 @@
 {% endif %}
 </main>
 
-<dialog id="confirm" aria-labelledby="confirm-title">
+<dialog id="confirm" aria-labelledby="confirm-title" aria-describedby="confirm-description">
 <h2 id="confirm-title"></h2>
+<div id="confirm-description">
 <p>{{ t("page.action.subject") }} <strong data-confirm-subject></strong></p>
 <p data-confirm-restart>{{ t("page.action.confirm_restart") }}</p>
 <p>{{ t("page.action.confirm") }}</p>
+</div>
 <p class="choices"><button type="button" data-cancel autofocus>{{ t("page.action.cancel") }}</button>
 <button type="button" data-run>{{ t("page.action.run") }}</button></p>
 </dialog>

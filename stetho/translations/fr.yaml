@@ -157,6 +157,8 @@ page:
       unverified: "L'effet de l'action n'est pas visible. Vérifiez Hermes avant de réessayer."
       lost: "Cette demande ne peut plus être suivie. Vérifiez Hermes avant de réessayer."
       unknown: "Pas de réponse pour le moment : la demande a peut-être été envoyée. Vérifiez avant de réessayer."
+      unreadable: "Envoyée. Son résultat ne peut pas être lu pour le moment."
+      withdrawn: "Rien n'a été envoyé : la page ne propose plus cette action pour le moment."
       not_sent: "La demande n'a pas été envoyée."
     reason:
       invalid_request: "La demande n'est pas valide."

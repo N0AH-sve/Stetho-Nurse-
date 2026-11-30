@@ -117,7 +117,7 @@ Two protections are in the code, so that no change of the rules can lift them:
 ### Advice
 
 Each rule may name an advice, a text of the translation files under `gateway.advice`. It says
-what to do by hand: no button exists yet, and it never relies on one.
+what to do by hand, and never relies on a [button](status-page.md#actions).
 
 | Case | Advice |
 | --- | --- |
