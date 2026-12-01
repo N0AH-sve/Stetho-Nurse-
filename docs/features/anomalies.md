@@ -118,5 +118,6 @@ a summary holds no message and no outside path.
 
 - Effects on statuses for the other modules, with their rules
 - History of the ended anomalies for 7 days, and saving
-- Alerts: when an anomaly lasts for 2 checks, at most once an hour for the same one;
-  `proxy_denied` at once
+- Alerts: **only `proxy_denied`, at once, and the results of the actions,** are told as such. The
+  other anomalies are not: see the [alerts](alerts.md#what-is-not-told). The specification planned
+  one message for an anomaly that lasts 2 checks, at most once an hour

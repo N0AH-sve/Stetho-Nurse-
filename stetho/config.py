@@ -38,6 +38,10 @@ PLATFORMS_THRESHOLDS = ("critical_after_minutes",)
 SCHEDULER_THRESHOLDS = ("silent_after_minutes", "failing_after_minutes")
 CRON_JOBS_THRESHOLDS = ("late_after_minutes", "stuck_after_minutes", "failing_streak")
 _JOB_ID = re.compile(r"[a-z0-9]{6,32}")
+# The address that Discord gives for a webhook: nothing else is a place to send messages to.
+_DISCORD_WEBHOOK = re.compile(
+    r"https://(?:discord|discordapp)\.com/api/webhooks/[0-9]{1,30}/[A-Za-z0-9_-]{1,200}"
+)
 KANBAN_THRESHOLDS = ("silent_after_minutes", "failing_streak")
 
 
@@ -502,6 +506,10 @@ def parse_config(document: object) -> Config:
     channel = section.choice("channel", AlertChannel)
     discord = section.section("discord")
     webhook_url = Secret(discord.text("webhook_url", allow_empty=True))
+    if webhook_url and not _DISCORD_WEBHOOK.fullmatch(webhook_url.reveal()):
+        raise ConfigError(
+            "alerts.discord.webhook_url: must be empty or the address of a Discord webhook"
+        )
     discord.close()
     alerts = AlertSettings(
         channel=channel,

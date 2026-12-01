@@ -415,3 +415,14 @@ kanban:
     rate_limited: "Rate limit"
     spawn_failed: "Could not start"
     gave_up: "Gave up"
+alerts:
+  title: "STETHO · Hermes"
+  line:
+    opened: "{level} · {name}: {summary}"
+    escalated: "Worse · now {level} · {name}: {summary}"
+    unknown: "Cannot be checked for {age} · {name}: {summary}"
+    resolved: "Resolved · {name}, after {age}"
+    gone: "No longer followed · {name}, for {age}"
+    advice: "What to do: {advice}"
+    action: "Action · {action}: {result}"
+    proxy_denied: "Check now · the Docker proxy refused a call of NURSE for the action {action}"

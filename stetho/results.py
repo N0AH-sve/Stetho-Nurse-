@@ -94,6 +94,8 @@ class Item:
     details: tuple[Detail, ...] = ()
     actions: tuple[str, ...] = ()
     target: str | None = None  # what to name to NURSE, for the actions that need a target
+    # Hermes already told its operator: no alert of STETHO. Never given by the API.
+    quiet: bool = False
     # False: not checked on purpose, because something it depends on is down. Not a problem.
     assessed: bool = True
 

@@ -12,10 +12,11 @@ from starlette.requests import Request
 from starlette.responses import Response
 from starlette.types import ASGIApp
 
+from stetho.alerts.runner import AlertRunner
 from stetho.config import Config
 from stetho.errors import summarise_error
 from stetho.i18n import Translator
-from stetho.probe import Probe
+from stetho.probe import Probe, ProbeReport
 from stetho.web.guard import Guard, error_response
 from stetho.web.report import ReportStore
 from stetho.web.routes import build_routes
@@ -25,19 +26,36 @@ _LOG = logging.getLogger(__name__)
 _MAX_STOP_WAIT_SECONDS: float = 5
 
 
-def create_app(config: Config, translator: Translator, probe: Probe, store: ReportStore) -> ASGIApp:
-    """The protected application. The probe runs from startup to shutdown."""
+def create_app(
+    config: Config,
+    translator: Translator,
+    probe: Probe,
+    store: ReportStore,
+    alerts: AlertRunner | None = None,
+) -> ASGIApp:
+    """The protected application. The probe, and the alerts if any, run from startup to shutdown."""
+
+    def publish(report: ProbeReport) -> None:
+        store.publish(report)
+        if alerts is not None:
+            alerts.notify(report)
 
     @contextlib.asynccontextmanager
     async def probing(_app: Starlette) -> AsyncIterator[None]:
         stop = threading.Event()
         thread = threading.Thread(
             target=probe.run_forever,
-            args=(config.probe.interval_seconds, stop, store.publish),
+            args=(config.probe.interval_seconds, stop, publish),
             name="probe",
             daemon=True,
         )
         thread.start()
+        alerting = None
+        if alerts is not None:
+            alerting = threading.Thread(
+                target=alerts.run_forever, args=(stop,), name="alerts", daemon=True
+            )
+            alerting.start()
         _LOG.info(
             "STETHO has started: a reading every %s s, at most %s s for each sensor",
             config.probe.interval_seconds,
@@ -49,6 +67,9 @@ def create_app(config: Config, translator: Translator, probe: Probe, store: Repo
             stop.set()
             wait = min(config.probe.sensor_timeout_seconds + 1, _MAX_STOP_WAIT_SECONDS)
             await run_in_threadpool(thread.join, wait)
+            if alerting is not None:
+                # A message that is being sent is not waited for: it would be sent again.
+                await run_in_threadpool(alerting.join, 1)
 
     @contextlib.asynccontextmanager
     async def lifespan(app: Starlette) -> AsyncIterator[None]:

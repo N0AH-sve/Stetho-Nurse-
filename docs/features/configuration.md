@@ -63,7 +63,9 @@ web server is given all its settings, so that it reads no environment variable.
   digits, `_` and `-`, and start with a letter or a digit. Profile names follow the same rule in
   `profile_labels`.
 - **Modules.** All seven modules are listed, each with `enabled`.
-- **Alert channel.** Only `discord` is accepted for now.
+- **Alert channel.** Only `discord` is accepted for now. Its webhook is empty, or the address that
+  Discord gives; anything else stops STETHO, without being quoted. STETHO writes
+  `stetho-alerts.json` in `paths.state_dir`: see the [alerts](alerts.md#state).
 
 ## Errors at startup
 

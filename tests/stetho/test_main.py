@@ -15,7 +15,8 @@ import uvicorn
 import yaml
 
 from stetho import __main__ as program
-from stetho.config import load_config
+from stetho.config import Secret, load_config, parse_config
+from stetho.i18n import load_translator
 from stetho.logs import SafeFilter, install_error_hooks, setup_logging
 from stetho.web.report import ReportStore
 
@@ -412,3 +413,15 @@ def test_uncaught_errors_are_written_without_their_message() -> None:
     for name in ("KeyError", "ValueError", "OSError"):
         assert f"uncaught error: {name}" in written
     assert MARKER not in written
+
+
+def test_alerts_exist_only_with_a_webhook() -> None:
+    example = Path(__file__).parents[2] / "config" / "stetho.example.yaml"
+    document = yaml.safe_load(example.read_text("utf-8"))
+    config = parse_config(document)
+
+    assert program.build_alerts(config, load_translator(config.language)) is None
+    object.__setattr__(
+        config.alerts, "discord_webhook_url", Secret("https://discord.com/api/webhooks/1/abc")
+    )
+    assert program.build_alerts(config, load_translator(config.language)) is not None

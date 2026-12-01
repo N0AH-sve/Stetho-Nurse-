@@ -1,8 +1,8 @@
 # Architecture
 
 > Target architecture. Only these parts of STETHO are implemented: the core, the `gateway` and
-> `platforms`, `scheduler`, `cron_jobs` and `kanban` modules, and a protected web server with the status page and the API, through which
-> STETHO can ask for an action. NURSE can run manual actions, off by default.
+> `platforms`, `scheduler`, `cron_jobs` and `kanban` modules, the Discord alerts, and a protected
+> web server with the status page and the API, through which STETHO can ask for an action. NURSE can run manual actions, off by default.
 
 ## Goal
 

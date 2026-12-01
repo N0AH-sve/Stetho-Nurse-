@@ -18,7 +18,7 @@ _TABLE = "cron_incidents"
 # `error` and `error_sig` are never selected. The oldest first: it says since when.
 _QUERY = Query(
     _TABLE,
-    "SELECT job_id, state, failure_type, first_seen_at FROM cron_incidents "
+    "SELECT job_id, state, failure_type, first_seen_at, alerted_at FROM cron_incidents "
     "WHERE state IS NULL OR state NOT IN ('resolved', 'closed') ORDER BY first_seen_at",
     max_rows=1000,
 )
@@ -38,6 +38,7 @@ class Known:
 class Incident:
     failure_type: str | None  # None: a value the adapter does not know
     since: datetime | None  # None: a date that cannot be used
+    hermes_alerted: bool = False  # Hermes has already told its operator
 
 
 @dataclass(frozen=True)
@@ -65,7 +66,7 @@ def read_incidents(
     elif isinstance(found, MissingColumn):
         add(AnomalyCode.SCHEMA_CHANGED, field=_TABLE)
     else:
-        for job_id, state, failure_type, first_seen in found.rows:
+        for job_id, state, failure_type, first_seen, alerted in found.rows:
             if state not in known.open_states:
                 add(
                     AnomalyCode.UNEXPECTED_VALUE,
@@ -91,7 +92,7 @@ def read_incidents(
                     field=f"{_TABLE}.first_seen_at",
                     received=received_value(first_seen),
                 )
-            by_job[job_id] = Incident(None if kind is None else str(kind), since)
+            by_job[job_id] = Incident(None if kind is None else str(kind), since, bool(alerted))
     return Incidents(MappingProxyType(by_job), tuple(anomalies.values()))
 
 

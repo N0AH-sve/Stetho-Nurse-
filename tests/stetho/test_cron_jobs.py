@@ -589,3 +589,36 @@ def test_a_listed_profile_is_covered_by_the_gateway_card(tmp_path: Path) -> None
     result = outcome(tmp_path, job(), profiles=["default", "orphan"]).result
 
     assert (result.status, result.assessed) == (Status.UNKNOWN, False)
+
+
+@pytest.mark.parametrize(
+    ("alerted", "last_status", "quiet"),
+    [
+        (True, "error", True),
+        (True, "delivery_failed", True),
+        (False, "error", False),
+        (True, "ok", False),
+    ],
+)
+def test_a_failed_job_that_hermes_already_told_is_marked_quiet(
+    tmp_path: Path, alerted: bool, last_status: str, quiet: bool
+) -> None:
+    (tmp_path / "cron").mkdir(parents=True)
+    schema = (FIXTURES / "schema" / "incidents.sql").read_text("utf-8")
+    with closing(sqlite3.connect(tmp_path / "cron" / "executions.db")) as connection:
+        connection.executescript(schema)
+        connection.execute(
+            "INSERT INTO cron_incidents (id, job_id, error_sig, state, failure_type, "
+            "first_seen_at, last_seen_at, alerted_at, error) VALUES ('1', ?, 'x', 'detected', "
+            "'auth', ?, ?, ?, ?)",
+            (JOB, at(3600), at(60), at(3500) if alerted else None, MARKER),
+        )
+        connection.commit()
+    gateway(tmp_path)
+    ticker(tmp_path)
+    jobs_file(tmp_path, job(last_status=last_status))
+
+    (item,) = run(tmp_path).result.items
+
+    assert item.quiet is quiet
+    assert MARKER not in repr(run(tmp_path))
