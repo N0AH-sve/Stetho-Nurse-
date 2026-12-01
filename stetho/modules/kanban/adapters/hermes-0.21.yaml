@@ -1,0 +1,5 @@
+# What the Kanban databases of Hermes 0.21 may hold. See docs/hermes/kanban.md.
+statuses: [triage, todo, scheduled, ready, running, blocked, review, done, archived]
+block_kinds: [dependency, needs_input, capability, transient]
+outcomes: [completed, blocked, review_requested, changes_requested, scheduled, reclaimed,
+           stale, timed_out, crashed, rate_limited, spawn_failed, gave_up]

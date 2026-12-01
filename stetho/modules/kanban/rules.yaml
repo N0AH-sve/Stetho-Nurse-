@@ -1,0 +1,9 @@
+# Diagnosis rules of the Kanban tasks. A threshold can be changed in stetho.yaml, under
+# modules.kanban.overrides.
+
+thresholds:
+  silent_after_minutes: 15   # 15 at least: NURSE reclaims no task that spoke since
+  failing_streak: 2          # failed attempts in a row that make a task fail in a loop
+
+# Offered to a running task that is silent or too long, on the default board when it is active.
+repair: UNBLOCK_KANBAN_TASK

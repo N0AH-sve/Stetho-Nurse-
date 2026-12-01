@@ -294,7 +294,7 @@ def test_missing_setting_is_refused(path: str) -> None:
         "modules.unknown_module",
         "modules.gateway.enable",
         "modules.weaknesses.overrides",
-        "modules.kanban.overrides",
+        "modules.sessions.overrides",
         "alerts.telegram",
         "alerts.discord.webhook",
     ],

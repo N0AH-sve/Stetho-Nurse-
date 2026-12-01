@@ -65,7 +65,12 @@ modules:
     #   late_after_minutes: 15
     #   stuck_after_minutes: 120
     #   failing_streak: 3
-  kanban: { enabled: true, boards: all }
+  kanban:
+    enabled: true
+    boards: all              # all, or a list of boards; the default one is named default
+    # overrides:
+    #   silent_after_minutes: 15   # 15 at least
+    #   failing_streak: 2
   sessions: { enabled: true, refresh_minutes: 5, mask_identities: false }
   weaknesses: { enabled: true }
 

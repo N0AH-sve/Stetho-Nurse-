@@ -3,7 +3,7 @@
 > Status: the anomaly codes, their model, grouping, texts, reading retries and end are
 > implemented, as well as the log of the [probe](probe.md#probe). So far, only the
 > [`gateway`](gateway.md), [`platforms`](platforms.md), [`scheduler`](scheduler.md) and
-> [`cron_jobs`](cron-jobs.md) modules and the probe raise anomalies.
+> [`cron_jobs`](cron-jobs.md), [`kanban`](kanban.md) modules and the probe raise anomalies.
 > The [API](api.md#reading-routes) serves the current anomalies.
 
 ## Purpose

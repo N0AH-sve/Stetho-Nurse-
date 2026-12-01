@@ -65,7 +65,7 @@ protections.
 memory: no request runs a sensor. `stetho/web/report.py` shapes the answers.
 
 - **Target of an element.** `target` is what a [request](#actions) must name for an action of
-  the element that needs one, or `null`. So far, only the [jobs](cron-jobs.md#actions) give one.
+  the element that needs one, or `null`. So far, the [jobs](cron-jobs.md#actions) and the [Kanban tasks](kanban.md#card) give one.
 - **Banner sentence.** "Everything is working" when the status is `ok`. Otherwise, the title and
   summary of the first sensor that has the overall status, an assessed one before any other. When nothing counts, "Nothing could be
   checked".

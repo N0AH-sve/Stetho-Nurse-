@@ -43,7 +43,8 @@ closed incidents are not shown.
 
 ### Reading a database
 
-`stetho/databases.py` is the only way STETHO reads a Hermes database. Like
+`stetho/databases.py` is the only way STETHO reads a Hermes database, for the jobs and
+[Kanban](kanban.md). Like
 [NURSE](actions.md#checks-in-hermes), it never asks to write, follows no link below the data
 folder, side files included, refuses a database with a `-journal` file, and opens one without
 `-wal` or `-shm` as `immutable`, dropping the reading if the file changes meanwhile. A query
