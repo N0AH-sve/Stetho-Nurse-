@@ -142,6 +142,7 @@ page:
     requests: "Your requests"
     subject: "For:"
     confirm_restart: "Hermes will be interrupted for a moment."
+    confirm_rerun: "The whole job runs again, not only the sending of its result: check that this is safe."
     confirm: "The request is sent to NURSE, which checks it again before running the action."
     cancel: "Cancel"
     run: "Run the action"

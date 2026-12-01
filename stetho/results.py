@@ -12,7 +12,7 @@ from enum import StrEnum
 from types import MappingProxyType
 
 from stetho.anomalies import Anomaly, AnomalyCode
-from stetho.patterns import ACTION_CODE, SENSOR_ID
+from stetho.patterns import ACTION_CODE, ACTION_TARGET, SENSOR_ID
 
 
 class Status(StrEnum):
@@ -93,6 +93,7 @@ class Item:
     advice: str | None = None  # what to do, if there is something to do
     details: tuple[Detail, ...] = ()
     actions: tuple[str, ...] = ()
+    target: str | None = None  # what to name to NURSE, for the actions that need a target
     # False: not checked on purpose, because something it depends on is down. Not a problem.
     assessed: bool = True
 
@@ -102,6 +103,8 @@ class Item:
         _require_text(self.summary, "summary")
         _check_advice(self.advice)
         _check_actions(self.actions)
+        if self.target is not None and not ACTION_TARGET.fullmatch(self.target):
+            raise ValueError("invalid action target")
         _check_not_assessed(self.assessed, self.status, self.advice, self.actions)
 
 

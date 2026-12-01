@@ -142,6 +142,7 @@ page:
     requests: "Vos demandes"
     subject: "Pour :"
     confirm_restart: "Hermes sera interrompu un moment."
+    confirm_rerun: "Toute la tâche est exécutée de nouveau, pas seulement l'envoi de son résultat : vérifiez que c'est sans risque."
     confirm: "La demande est envoyée à NURSE, qui la vérifie de nouveau avant de lancer l'action."
     cancel: "Annuler"
     run: "Lancer l'action"

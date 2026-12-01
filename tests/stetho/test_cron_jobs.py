@@ -451,9 +451,9 @@ def test_only_the_jobs_of_the_main_profile_have_actions(tmp_path: Path) -> None:
 
     result = outcome(tmp_path, job(last_status="error")).result
 
-    assert [(item.id, item.label, item.actions) for item in result.items] == [
-        (f"default/{JOB}", f"Main · {JOB}", ("RERUN_JOB",)),
-        (f"second/{JOB}", f"second · {JOB}", ()),
+    assert [(item.id, item.label, item.actions, item.target) for item in result.items] == [
+        (f"default/{JOB}", f"Main · {JOB}", ("RERUN_JOB",), JOB),
+        (f"second/{JOB}", f"second · {JOB}", (), None),
     ]
 
 

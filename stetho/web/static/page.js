@@ -137,6 +137,7 @@ function stillOffered(request) {
   return (
     button !== null &&
     button.dataset.action === request.action &&
+    button.dataset.target === request.target &&
     !button.closest("[data-actions]").hidden &&
     !("until" in button.dataset)
   );
@@ -195,6 +196,7 @@ function confirmAction(button) {
   asked = {
     key: button.dataset.focus,
     action: button.dataset.action,
+    target: button.dataset.target, // `undefined` for an action without target
     label: button.dataset.label,
     subject: button.dataset.subject,
   };
@@ -202,6 +204,7 @@ function confirmAction(button) {
   dialog.querySelector("#confirm-title").textContent = asked.label;
   dialog.querySelector("[data-confirm-subject]").textContent = asked.subject;
   dialog.querySelector("[data-confirm-restart]").hidden = !button.hasAttribute("data-restart");
+  dialog.querySelector("[data-confirm-rerun]").hidden = !button.hasAttribute("data-rerun");
   dialog.showModal();
 }
 
@@ -260,7 +263,8 @@ async function send(request) {
     const response = await fetchJson("api/v1/prescriptions", {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-CSRF-Token": token },
-      body: JSON.stringify({ action: request.action }),
+      // `JSON.stringify` leaves out an `undefined` target.
+      body: JSON.stringify({ action: request.action, target: request.target }),
     });
     if (response.status !== 202) {
       const reason = await refusalMessage(response);

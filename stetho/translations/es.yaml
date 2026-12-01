@@ -142,6 +142,7 @@ page:
     requests: "Tus peticiones"
     subject: "Para:"
     confirm_restart: "Hermes se interrumpirá un momento."
+    confirm_rerun: "Se vuelve a ejecutar toda la tarea, no solo el envío de su resultado: comprueba que no hay riesgo."
     confirm: "La petición se envía a NURSE, que la vuelve a comprobar antes de ejecutar la acción."
     cancel: "Cancelar"
     run: "Ejecutar la acción"
