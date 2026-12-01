@@ -1,4 +1,5 @@
 import json
+import os
 import shutil
 import sqlite3
 import threading
@@ -389,3 +390,25 @@ def test_writer_arriving_during_an_idle_read_is_noticed(
     monkeypatch.setattr(hermes, "_identity", arrive)
 
     assert check(home, "UNBLOCK_KANBAN_TASK", TASK) == "state_unreadable"
+
+
+@pytest.mark.parametrize("kind", ["folder", "pipe", "file", "too large"])
+def test_a_reading_leaves_nothing_open(tmp_path: Path, kind: str) -> None:
+    # A folder or a pipe: as when the file is swapped once it has been checked.
+    path = tmp_path / "source"
+    if kind == "folder":
+        path.mkdir()
+    elif kind == "pipe":
+        os.mkfifo(path)
+    else:
+        path.write_bytes(b"x" * (5 if kind == "file" else 200))
+    before = len(list(Path("/proc/self/fd").iterdir()))
+
+    for _ in range(5):
+        if kind == "file":
+            assert hermes._read(path, 100) == b"xxxxx"
+        else:
+            with pytest.raises(hermes.UnreadableError):
+                hermes._read(path, 100)
+
+    assert len(list(Path("/proc/self/fd").iterdir())) == before
