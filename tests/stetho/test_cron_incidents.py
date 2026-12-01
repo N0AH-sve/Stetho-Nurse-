@@ -1,6 +1,7 @@
 """The incidents of the cron jobs, from databases built from the made-up SQL."""
 
 import sqlite3
+import time
 from collections.abc import Iterator
 from contextlib import closing
 from datetime import UTC, datetime
@@ -9,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from stetho.anomalies import AnomalyCode, UnreadableReason
-from stetho.databases import Query, Table, read_table
+from stetho.databases import Query, Table, Waits, read_table
 from stetho.modules.cron_jobs import incidents
 from stetho.modules.cron_jobs.incidents import Incidents, Known, read_incidents
 from stetho.modules.cron_jobs.reader import load_adapter
@@ -51,13 +52,17 @@ def incident(state: str = "alerted", kind: str = "auth", hour: str = "09") -> tu
     return (JOB, state, kind, f"2026-01-15T{hour}:00:00+00:00")
 
 
+def no_wait() -> Waits:
+    return Waits(lambda _: None, 60)
+
+
 def read(home: Path) -> Incidents:
     return read_incidents(
         home,
         SOURCE,
         known=Known(ADAPTER.open_incident_states, ADAPTER.failure_types),
         now=NOW,
-        sleep=lambda _: None,
+        waits=no_wait(),
     )
 
 
@@ -172,7 +177,7 @@ def test_a_locked_database_is_read_again_then_told(locked: Path) -> None:
     waits: list[float] = []
 
     query = Query("cron_incidents", "SELECT job_id FROM cron_incidents", 1)
-    found = read_table(locked, SOURCE, query, sleep=waits.append)
+    found = read_table(locked, SOURCE, query, waits=Waits(waits.append, 60))
 
     assert found == SourceFailure(AnomalyCode.SOURCE_UNREADABLE, UnreadableReason.LOCKED)
     assert waits == [0.2, 0.5, 1.0]
@@ -182,7 +187,7 @@ def test_the_rows_are_limited(tmp_path: Path) -> None:
     database(tmp_path, incident(), incident(), incident())
 
     query = Query("cron_incidents", "SELECT job_id FROM cron_incidents", 2)
-    found = read_table(tmp_path, SOURCE, query, sleep=lambda _: None)
+    found = read_table(tmp_path, SOURCE, query, waits=no_wait())
 
     assert isinstance(found, Table)
     assert len(found.rows) == 2
@@ -223,3 +228,54 @@ def test_the_text_of_an_incident_is_never_selected() -> None:
     query = incidents._QUERY.sql
     assert "*" not in query
     assert "error" not in query
+
+
+def selected(home: Path, waits: Waits) -> object:
+    query = Query("cron_incidents", "SELECT job_id, state FROM cron_incidents", 10)
+    return read_table(home, SOURCE, query, waits=waits)
+
+
+def test_no_attempt_follows_once_the_time_is_spent(locked: Path) -> None:
+    slept: list[float] = []
+    started = time.monotonic()
+
+    found = selected(locked, Waits(slept.append, 0))
+
+    assert found == SourceFailure(AnomalyCode.SOURCE_UNREADABLE, UnreadableReason.LOCKED)
+    assert slept == []
+    assert time.monotonic() - started < 0.4
+
+
+def test_a_database_is_still_read_once_the_time_is_spent(tmp_path: Path) -> None:
+    database(tmp_path, incident())
+
+    assert selected(tmp_path, Waits(lambda _: None, 0)) == Table(True, ((JOB, "alerted"),))
+
+
+def test_a_value_that_is_not_utf_8_stops_no_reading_and_names_no_lock(tmp_path: Path) -> None:
+    path = database(tmp_path, incident())
+    with closing(sqlite3.connect(path)) as connection:
+        connection.execute("UPDATE cron_incidents SET job_id = CAST(? AS TEXT)", (b"locked\xff",))
+        connection.commit()
+
+    found = selected(tmp_path, no_wait())
+
+    assert isinstance(found, Table)
+    assert found.rows == (("locked�", "alerted"),)
+
+
+def test_a_value_that_is_too_long_is_not_loaded(tmp_path: Path) -> None:
+    database(tmp_path, ("x" * 100_000, "alerted", "auth", NOW.isoformat()))
+
+    found = selected(tmp_path, no_wait())
+
+    assert found == SourceFailure(AnomalyCode.SOURCE_UNREADABLE, UnreadableReason.OTHER)
+
+
+def test_a_large_column_that_is_not_selected_changes_nothing(tmp_path: Path) -> None:
+    path = database(tmp_path, incident())
+    with closing(sqlite3.connect(path)) as connection:
+        connection.execute("UPDATE cron_incidents SET error = ?", ("x" * 5_000_000,))
+        connection.commit()
+
+    assert selected(tmp_path, no_wait()) == Table(True, ((JOB, "alerted"),))

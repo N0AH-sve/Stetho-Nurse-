@@ -436,7 +436,7 @@ def test_an_anomaly_beside_a_stopped_profile_does_not_hide_the_others(tmp_path: 
     gateway(second, gateway_state="stopped")
     jobs_file(second, job())
 
-    result = outcome(tmp_path, job(failure_streak=-1)).result
+    result = outcome(tmp_path, job(last_run_at="yesterday")).result
 
     assert (result.status, result.assessed) == (Status.UNKNOWN, True)
     assert result.summary.startswith("Some jobs are not assessed")
@@ -507,3 +507,45 @@ def test_an_incident_of_hermes_is_shown_without_changing_the_status(
     (item,) = found.result.items
     assert (item.status, item.details[-1].value) == (Status.OK, value)
     assert MARKER not in repr(found)
+
+
+@pytest.mark.parametrize(
+    "expression", ["my secret token is hunter2", "a b c d e", "0 8 * * made-up"]
+)
+def test_a_schedule_that_holds_words_is_not_shown(tmp_path: Path, expression: str) -> None:
+    item = only(tmp_path, schedule={"kind": "cron", "expr": expression})
+
+    assert "Schedule" not in [detail.label for detail in item.details]
+
+
+@pytest.mark.parametrize("expression", ["0 8 * * MON-FRI", "0 0 L JAN,jul ?", "*/5 * 15W * 5#3"])
+def test_the_usual_cron_lines_are_shown(tmp_path: Path, expression: str) -> None:
+    item = only(tmp_path, schedule={"kind": "cron", "expr": expression})
+
+    assert f"Cron: {expression}" in [detail.value for detail in item.details]
+
+
+@pytest.mark.parametrize("streak", ["x", -1, True])
+def test_a_count_that_cannot_be_used_is_never_healthy(tmp_path: Path, streak: object) -> None:
+    assert only(tmp_path, failure_streak=streak).status is Status.UNKNOWN
+
+
+def test_no_action_on_a_file_that_nurse_would_refuse_whole(tmp_path: Path) -> None:
+    result = outcome(tmp_path, job(last_status="error"), "not a job").result
+
+    assert [(item.status, item.actions, item.target) for item in result.items] == [
+        (Status.WARN, (), None)
+    ]
+
+
+@pytest.mark.parametrize("kind", ["real", "broken"])
+def test_the_jobs_are_not_read_behind_a_link(tmp_path: Path, kind: str) -> None:
+    home, elsewhere = tmp_path / "home", tmp_path / "elsewhere"
+    jobs_file(elsewhere, job(last_status="error"))
+    gateway(home)
+    target = elsewhere / "cron" if kind == "real" else tmp_path / "nowhere"
+    (home / "cron").symlink_to(target)
+
+    result = run(home).result
+
+    assert (result.status, result.items) == (Status.UNKNOWN, ())

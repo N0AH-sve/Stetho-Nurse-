@@ -6,6 +6,7 @@ from datetime import datetime
 
 from stetho.anomalies import Anomaly
 from stetho.config import Config
+from stetho.databases import DATABASE_SHARE, Waits
 from stetho.durations import duration_text
 from stetho.i18n import Translator
 from stetho.modules.cron_jobs.incidents import Incident
@@ -67,13 +68,14 @@ class CronJobsSensor:
         return self._translator.text("cron_jobs.group")
 
     def read(self, now: datetime, sleep: Sleep) -> SensorOutcome:
+        waits = Waits(sleep, self._config.probe.sensor_timeout_seconds * DATABASE_SHARE)
         found, global_anomalies = self._profiles.read(
             lambda profile: read_jobs(
                 self._config.hermes.data_dir,
                 profile,
                 adapters=self._adapters,
                 now=now,
-                sleep=sleep,
+                waits=waits,
             )
         )
         readings = [reading for _, reading in found]
@@ -148,7 +150,8 @@ class CronJobsSensor:
         verdict = evaluate(job, self._rules, now, scheduler_silent=silent)
         advice = None if verdict.advice is None else text(f"cron_jobs.advice.{verdict.advice}")
         # An action names no profile: only the main one can be acted on.
-        actions = verdict.actions if reading.profile == ROOT_PROFILE else ()
+        usable = reading.profile == ROOT_PROFILE and reading.actionable
+        actions = verdict.actions if usable else ()
         return Item(
             id=f"{reading.profile}/{job.id}",
             label=self._label(reading, job, several),

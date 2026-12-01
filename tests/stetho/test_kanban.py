@@ -2,6 +2,7 @@
 
 import json
 import sqlite3
+import time
 from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
@@ -526,3 +527,32 @@ def test_no_button_when_the_active_board_is_behind_a_link(tmp_path: Path, target
 
     assert [item.actions for item in found.result.items] == [()]
     assert "kanban/current" in [item.source for item in found.anomalies]
+
+
+def test_locked_boards_do_not_cost_the_card_its_urgent_task(tmp_path: Path) -> None:
+    gateway(tmp_path)
+    board(tmp_path / "kanban.db", silent())
+    holders = []
+    for name in ("second", "third", "fourth"):
+        path = tmp_path / "kanban" / "boards" / name / "kanban.db"
+        board(path)
+        holder = sqlite3.connect(path)
+        holder.execute("PRAGMA journal_mode=WAL")
+        holder.execute("PRAGMA locking_mode=EXCLUSIVE")
+        holder.execute("DELETE FROM tasks")
+        holder.commit()
+        holders.append(holder)
+    sensor = KanbanSensor(config(tmp_path), load_translator(Language.EN))
+    started = time.monotonic()
+    try:
+        result = sensor.read(NOW, time.sleep).result
+    finally:
+        for holder in holders:
+            holder.close()
+
+    # Well within the 5 s that the probe gives to a sensor.
+    assert time.monotonic() - started < 3.5
+    assert (result.status, [item.actions for item in result.items]) == (
+        Status.CRITICAL,
+        [(REPAIR,)],
+    )

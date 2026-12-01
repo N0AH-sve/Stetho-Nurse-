@@ -30,6 +30,7 @@ from stetho.i18n import load_translator
 from stetho.probe import Probe, ProbeReport, Sensor, build_sensors
 from stetho.results import Detail, Item, SensorOutcome, SensorResult, Status
 from stetho.sources import Sleep
+from stetho.web import report as report_module
 from stetho.web.app import create_app
 from stetho.web.report import ReportStore, stale_after_seconds, view
 
@@ -632,3 +633,16 @@ def test_unreadable_contract_stops_the_start(monkeypatch: pytest.MonkeyPatch) ->
 
     with pytest.raises(TypeError, match="must be a mapping"):
         Api()
+
+
+def test_old_data_names_no_target() -> None:
+    item = Item(
+        id="one",
+        label="One",
+        status=Status.WARN,
+        summary="Something",
+        actions=("RERUN_JOB",),
+        target="abcdef012345",
+    )
+
+    assert report_module._outdated_item(item, "Old").target is None

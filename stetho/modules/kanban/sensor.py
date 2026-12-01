@@ -6,6 +6,7 @@ from datetime import datetime
 
 from stetho.anomalies import Anomaly
 from stetho.config import Config
+from stetho.databases import DATABASE_SHARE, Waits
 from stetho.durations import duration_text
 from stetho.i18n import Translator
 from stetho.modules.gateway.reader import ROOT_PROFILE, GatewayState, read_state_file, runs_now
@@ -87,8 +88,9 @@ class KanbanSensor:
         data_dir = self._config.hermes.data_dir
         names, unlisted = self._boards()
         wanted = Wanted(self._adapter, self._rules.failing_streak)
+        waits = Waits(sleep, self._config.probe.sensor_timeout_seconds * DATABASE_SHARE)
         boards = tuple(
-            read_board(data_dir, name, wanted=wanted, now=now, sleep=sleep) for name in names
+            read_board(data_dir, name, wanted=wanted, now=now, waits=waits) for name in names
         )
         judged = tuple(
             _Judged(board, task, verdict)

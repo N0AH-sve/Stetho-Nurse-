@@ -105,7 +105,9 @@ One anomaly for each problem of a database.
 - **Not verified:** that every running worker sends heartbeats. One that sends none is told silent
   after 15 minutes.
 - Environment variables of Hermes can move the boards: STETHO does not follow them.
-- With many boards that fail, the retries may reach the time limit of the sensor.
+- Boards read after the [shared database time](cron-jobs.md#reading-a-database) is spent get one short
+  attempt each. **Not measured:** very many boards, or large ones.
+- A value that is too long makes its whole board `unknown`.
 
 ## Planned next
 

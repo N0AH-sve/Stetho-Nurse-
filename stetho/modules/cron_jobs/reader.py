@@ -11,12 +11,19 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from stetho.anomalies import HIDDEN, Anomaly, AnomalyCode, received_value
+from stetho.anomalies import HIDDEN, Anomaly, AnomalyCode, UnreadableReason, received_value
+from stetho.databases import Waits
 from stetho.modules.cron_jobs.incidents import DATABASE, Incident, Known, read_incidents
 from stetho.modules.gateway.reader import Adapter as GatewayAdapter
 from stetho.modules.gateway.reader import GatewayState, home_prefix, read_state_file
 from stetho.modules.scheduler.reader import read_heartbeat
-from stetho.sources import InvalidContentError, Sleep, SourceFailure, read_source
+from stetho.sources import (
+    InvalidContentError,
+    Sleep,
+    SourceFailure,
+    check_folders,
+    read_source,
+)
 from stetho.yamlfile import load_yaml
 
 MODULE = "cron_jobs"
@@ -25,7 +32,10 @@ _ADAPTER_FILE = Path(__file__).parent / "adapters" / "hermes-0.21.yaml"
 _MAX_BYTES = 4 * 1024 * 1024  # the limit of NURSE
 # Hermes makes 12 hexadecimal characters; a job edited by hand may have another identifier.
 _JOB_ID = re.compile(r"[a-z0-9]{6,32}")
-_CRON_EXPRESSION = re.compile(r"[0-9A-Za-z*/,?#-]{1,20}( [0-9A-Za-z*/,?#-]{1,20}){4,5}")
+# Numbers, signs, `L`, `W` and the names of months and days: no other word fits.
+_CRON_NAMES = "JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC|SUN|MON|TUE|WED|THU|FRI|SAT"
+_CRON_FIELD = rf"(?:[0-9*/,?#LW-]|{_CRON_NAMES}){{1,20}}"
+_CRON_EXPRESSION = re.compile(rf"{_CRON_FIELD}(?: {_CRON_FIELD}){{4,5}}", re.IGNORECASE)
 _MAX_MINUTES = 10_000_000
 _FUTURE_TOLERANCE = timedelta(minutes=5)
 _OLDEST_DATE = datetime(2020, 1, 1, tzinfo=UTC)
@@ -122,6 +132,11 @@ class _Parser:
             self.complete = False
         return tuple(job for key, job in found.items() if key not in repeated)
 
+    def unactionable(self, document: dict[str, object]) -> bool:
+        """NURSE refuses every job of a file that holds anything but jobs."""
+        entries = document.get("jobs")
+        return isinstance(entries, list) and not all(isinstance(item, dict) for item in entries)
+
     def _job(self, entry: object) -> Job | None:
         if not isinstance(entry, dict):
             self._add(AnomalyCode.SCHEMA_CHANGED, field="jobs")
@@ -147,6 +162,10 @@ class _Parser:
         next_run, next_ok = self._date(entry.get("next_run_at"), "jobs.next_run_at", past=False)
         last_run, _ = self._date(entry.get("last_run_at"), "jobs.last_run_at")
         claimed, claimed_at, claim_ok = self._claim(entry)
+        streak = entry.get("failure_streak")
+        failure_streak = self._count(streak)
+        if streak is not None and failure_streak is None:
+            complete = False
         return Job(
             id=identifier,
             enabled=enabled,
@@ -154,7 +173,7 @@ class _Parser:
             state_known=state_known,
             last_status=last_status,
             status_known=status_known,
-            failure_streak=self._count(entry.get("failure_streak")),
+            failure_streak=failure_streak,
             next_run=next_run,
             last_run=last_run,
             claimed=claimed,
@@ -270,18 +289,31 @@ class JobsReading:
     heartbeat: datetime | None  # of the scheduler: without it, a late job is its consequence
     jobs: tuple[Job, ...]
     complete: bool  # False: the file, or some of its jobs, could not be used
+    actionable: bool  # False: NURSE would refuse any action on a job of this file
     incidents: Mapping[str, Incident]  # by job identifier: only shown
     anomalies: tuple[Anomaly, ...]  # those of this module
 
 
+def _read_jobs_file(data_dir: Path, source: str, sleep: Sleep) -> dict[str, object] | SourceFailure:
+    try:
+        check_folders(data_dir, source)
+    except FileNotFoundError:
+        pass  # told by the reading
+    except OSError:
+        return SourceFailure(AnomalyCode.SOURCE_UNREADABLE, UnreadableReason.OTHER)
+    return read_source(data_dir / source, _parse_object, max_bytes=_MAX_BYTES, sleep=sleep)
+
+
 def read_jobs(
-    data_dir: Path, profile: str, *, adapters: Adapters, now: datetime, sleep: Sleep
+    data_dir: Path, profile: str, *, adapters: Adapters, now: datetime, waits: Waits
 ) -> JobsReading:
     """Read the jobs of one profile. `now` must have a time zone."""
+    sleep = waits.sleep
     state = read_state_file(data_dir, profile, adapter=adapters.gateway, now=now, sleep=sleep)
     missing = any(item.code is AnomalyCode.SOURCE_MISSING for item in state.anomalies)
     source = home_prefix(profile) + JOBS_FILE
-    result = read_source(data_dir / source, _parse_object, max_bytes=_MAX_BYTES, sleep=sleep)
+    result = _read_jobs_file(data_dir, source, sleep)
+    actionable = True
     if isinstance(result, SourceFailure):
         failure = Anomaly(code=result.code, module=MODULE, source=source, reason=result.reason)
         jobs: tuple[Job, ...] = ()
@@ -290,13 +322,14 @@ def read_jobs(
     else:
         parser = _Parser(source, adapters.cron_jobs, now)
         jobs = parser.jobs(result)
+        actionable = not parser.unactionable(result)
         complete, anomalies = parser.complete, tuple(parser.anomalies.values())
     incidents = read_incidents(
         data_dir,
         home_prefix(profile) + DATABASE,
         known=Known(adapters.cron_jobs.open_incident_states, adapters.cron_jobs.failure_types),
         now=now,
-        sleep=sleep,
+        waits=waits,
     )
     return JobsReading(
         profile=profile,
@@ -306,6 +339,7 @@ def read_jobs(
         heartbeat=read_heartbeat(data_dir, profile, now=now, sleep=sleep),
         jobs=jobs,
         complete=complete,
+        actionable=actionable,
         incidents=incidents.by_job,
         anomalies=(*anomalies, *incidents.anomalies),
     )

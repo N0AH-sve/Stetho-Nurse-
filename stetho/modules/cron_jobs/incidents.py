@@ -10,8 +10,8 @@ from pathlib import Path
 from types import MappingProxyType
 
 from stetho.anomalies import Anomaly, AnomalyCode, received_value
-from stetho.databases import MissingColumn, Query, read_table
-from stetho.sources import Sleep, SourceFailure
+from stetho.databases import MissingColumn, Query, Waits, read_table
+from stetho.sources import SourceFailure
 
 DATABASE = "cron/executions.db"
 _TABLE = "cron_incidents"
@@ -47,7 +47,7 @@ class Incidents:
 
 
 def read_incidents(
-    data_dir: Path, source: str, *, known: Known, now: datetime, sleep: Sleep
+    data_dir: Path, source: str, *, known: Known, now: datetime, waits: Waits
 ) -> Incidents:
     """`source` is the database, relative to the data directory."""
     anomalies: dict[tuple[str | None, ...], Anomaly] = {}
@@ -56,7 +56,7 @@ def read_incidents(
         anomaly = Anomaly(code=code, module="cron_jobs", source=source, **fields)  # type: ignore[arg-type]
         anomalies[anomaly.key] = anomaly
 
-    found = read_table(data_dir, source, _QUERY, sleep=sleep)
+    found = read_table(data_dir, source, _QUERY, waits=waits)
     by_job: dict[str, Incident] = {}
     if isinstance(found, SourceFailure):
         # Hermes creates the database and the table on first use.

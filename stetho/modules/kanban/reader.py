@@ -11,7 +11,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from stetho.anomalies import Anomaly, AnomalyCode, UnreadableReason, received_value
-from stetho.databases import MissingColumn, Query, Table, read_table
+from stetho.databases import MissingColumn, Query, Table, Waits, read_table
 from stetho.patterns import PROFILE_NAME
 from stetho.sources import (
     InvalidContentError,
@@ -227,15 +227,15 @@ def database_of(board: str) -> str:
     return "kanban.db" if board == DEFAULT_BOARD else f"{_BOARDS_DIR}/{board}/kanban.db"
 
 
-def read_board(data_dir: Path, board: str, *, wanted: Wanted, now: datetime, sleep: Sleep) -> Board:
+def read_board(data_dir: Path, board: str, *, wanted: Wanted, now: datetime, waits: Waits) -> Board:
     """`now` must have a time zone."""
     source = database_of(board)
     parser = _Parser(source, wanted.adapter, now)
-    counts = parser.counts(parser.rows(read_table(data_dir, source, _COUNTS, sleep=sleep)))
+    counts = parser.counts(parser.rows(read_table(data_dir, source, _COUNTS, waits=waits)))
     tasks: tuple[Task, ...] = ()
     if parser.complete:  # a database that failed once is not tried again
         query = _tasks_query(wanted.failing_streak)
-        tasks = parser.tasks(parser.rows(read_table(data_dir, source, query, sleep=sleep)))
+        tasks = parser.tasks(parser.rows(read_table(data_dir, source, query, waits=waits)))
     return Board(
         name=board,
         tasks=tasks,
