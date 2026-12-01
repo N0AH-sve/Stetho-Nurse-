@@ -266,6 +266,7 @@ scheduler:
     silent: "Silent for {age}: scheduled tasks are no longer started"
     failing: "It runs, but no pass has succeeded for {age}"
     success_unknown: "It runs, but whether its passes succeed cannot be checked"
+    partly_assessed: "Some schedulers are not assessed, and something in the data of the others is unexpected"
     unusable: "The scheduler cannot be checked"
     not_assessed: "Not assessed: the gateway is not running normally"
     gateway_down: "The scheduler cannot be checked: the gateway is not running normally"

@@ -216,6 +216,10 @@ class SchedulerSensor:
             advice = worst.advice
         elif not assessed:
             summary = text("scheduler.summary.not_assessed")
+        elif anomalies and not global_anomalies and any(not d.assessed for d in diagnoses):
+            # No assessed scheduler is unknown: the anomalies are not what hides the others.
+            summary = text("scheduler.summary.partly_assessed")
+            advice = text("scheduler.advice.check_data")
         else:
             summary = text("scheduler.summary.unusable")
             advice = text("scheduler.advice.check_data")

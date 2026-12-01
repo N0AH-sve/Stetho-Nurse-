@@ -266,6 +266,7 @@ scheduler:
     silent: "Silencieux depuis {age} : les tâches planifiées ne sont plus lancées"
     failing: "Il tourne, mais aucun passage n'a réussi depuis {age}"
     success_unknown: "Il tourne, mais la réussite de ses passages ne peut pas être vérifiée"
+    partly_assessed: "Certains planificateurs ne sont pas évalués, et une donnée des autres est inattendue"
     unusable: "Le planificateur ne peut pas être vérifié"
     not_assessed: "Non évalué : le gateway ne fonctionne pas normalement"
     gateway_down: "Le planificateur ne peut pas être vérifié : le gateway ne fonctionne pas normalement"

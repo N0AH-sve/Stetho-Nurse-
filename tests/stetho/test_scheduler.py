@@ -405,6 +405,19 @@ def test_one_stopped_profile_makes_the_card_unknown_without_a_problem(tmp_path: 
     assert by_id(result)["default"].status is Status.OK
 
 
+def test_an_anomaly_beside_a_stopped_profile_does_not_hide_the_others(tmp_path: Path) -> None:
+    gateway(tmp_path)
+    ticker(tmp_path, error="not-a-date")
+    gateway(tmp_path / "profiles" / "second", gateway_state="stopped")
+    ticker(tmp_path / "profiles" / "second")
+
+    result = read(sensor(tmp_path)).result
+
+    assert (result.status, result.assessed) == (Status.UNKNOWN, True)
+    assert result.summary.startswith("Some schedulers are not assessed")
+    assert by_id(result)["default"].status is Status.OK
+
+
 def test_a_profile_that_disappears_is_still_expected(tmp_path: Path) -> None:
     gateway(tmp_path)
     ticker(tmp_path)
