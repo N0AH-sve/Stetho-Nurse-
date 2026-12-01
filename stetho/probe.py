@@ -17,6 +17,7 @@ from stetho.anomalies import Anomaly, AnomalyCode, AnomalyEntry, AnomalyRegister
 from stetho.config import Config
 from stetho.errors import summarise_error
 from stetho.i18n import Translator
+from stetho.modules.cron_jobs.sensor import CronJobsSensor
 from stetho.modules.gateway.sensor import GatewaySensor
 from stetho.modules.platforms.sensor import PlatformsSensor
 from stetho.modules.scheduler.sensor import SchedulerSensor
@@ -250,4 +251,6 @@ def build_sensors(config: Config, translator: Translator) -> tuple[Sensor, ...]:
         sensors.append(PlatformsSensor(config, translator))
     if config.modules.scheduler.enabled:
         sensors.append(SchedulerSensor(config, translator))
+    if config.modules.cron_jobs.enabled:
+        sensors.append(CronJobsSensor(config, translator))
     return tuple(sensors)

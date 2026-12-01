@@ -56,7 +56,15 @@ modules:
     # overrides:
     #   silent_after_minutes: 3
     #   failing_after_minutes: 10
-  cron_jobs: { enabled: true }
+  cron_jobs:
+    enabled: true
+    # Names shown for jobs, by identifier. Those of Hermes are never read.
+    # job_labels:
+    #   "0123456789ab": "Daily report"
+    # overrides:
+    #   late_after_minutes: 15
+    #   stuck_after_minutes: 120
+    #   failing_streak: 3
   kanban: { enabled: true, boards: all }
   sessions: { enabled: true, refresh_minutes: 5, mask_identities: false }
   weaknesses: { enabled: true }

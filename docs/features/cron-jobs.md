@@ -1,14 +1,145 @@
 # Cron jobs
 
-> Status: to be written.
+> Status: implemented from `cron/jobs.json` only, from made-up files. **Never tried on a real
+> installation.** [Incidents](#planned-next) and the [buttons](#actions) are not there yet.
 
 ## Purpose
 
-Follows each scheduled job: runs, failures, incidents and deliveries.
+Follows each scheduled job: failed runs, lost deliveries, lateness and runs that do not end.
 
-## Planned content
+## Source and format
 
-- Sources and formats
-- Rules and thresholds
-- Avoiding duplicates of Hermes alerts
-- Suggested actions
+`cron/jobs.json` of every followed [profile](#profiles), [described here](../hermes/cron.md#cronjobsjson).
+It is limited to 4 MiB, like in NURSE, and is never modified.
+`stetho/modules/cron_jobs/reader.py` reads it, and its
+[adapter](../../stetho/modules/cron_jobs/adapters/hermes-0.21.yaml) lists the known states.
+
+**Only identifiers, switches, states, dates, counts and schedules are kept.** The name of a job,
+which may come from its prompt, and every free text, error texts included, never leave the reader.
+The schedule is rebuilt from the interval or the cron line, never from its `display` text.
+
+| Field | Used as |
+| --- | --- |
+| `id` | 6 to 32 lowercase letters or digits, as NURSE accepts a target |
+| `enabled` | Boolean |
+| `last_status`, `next_run_at` | Must be there, even empty |
+| `state`, `last_run_at`, `failure_streak`, `run_claim`, `fire_claim`, `schedule` | May be absent |
+| `last_error`, `last_delivery_error` | Only whether one of them is there |
+
+Dates need a time zone, from 2020 on. A past date may be 5 minutes ahead at most.
+
+## When the jobs are assessed
+
+- Like the [platforms](platforms.md#when-platforms-are-assessed): with a gateway that does not
+  run now, the jobs are **not assessed**. Without the `gateway` module, the card is `unknown` and
+  says why.
+- **A silent scheduler** makes jobs late: while the `scheduler` module is on and the heartbeat is
+  older than its [threshold](scheduler.md#rules), a late job is **not assessed**. Its other
+  problems are still told. Without that module, or without a usable heartbeat, it is told late.
+
+## Rules
+
+For each job, the first that matches wins.
+[`rules.yaml`](../../stetho/modules/cron_jobs/rules.yaml) holds the thresholds and the repairs.
+
+| Case | Status | Actions offered |
+| --- | --- | --- |
+| `state` is `error`: Hermes cannot compute the next run | `warn` | None |
+| A `state` or `last_status` that the adapter does not know | `warn` | None |
+| Not enabled: paused, finished or disabled | `info`, or `unknown` if a field cannot be used | None |
+| Last run in error, 3 or more in a row | `critical` | `RERUN_JOB`, `PAUSE_JOB` |
+| Last run in error | `warn` | `RERUN_JOB` |
+| `delivery_failed` | `warn` | `RERUN_JOB` |
+| `blocked_config` | `warn` | None |
+| Running for more than 2 hours | `warn`: it may be stuck | None |
+| Not running, next run passed by more than 15 minutes | `warn`: late | `RERUN_JOB` |
+| A field that the rules need cannot be used | `unknown` | None |
+| Otherwise, running, `ok`, `delivery_queued` or never run | `ok` | None |
+
+- **Running** means that `run_claim` or `fire_claim` is there. `RERUN_JOB` is then never offered,
+  and the job is not told late.
+- **A rerun runs the whole job again,** not only its delivery: the advice says so.
+- **Main profile only** for actions, since an action names no profile.
+- **Thresholds.** `modules.cron_jobs.overrides.late_after_minutes`, `stuck_after_minutes` and
+  `failing_streak` in `stetho.yaml`.
+- **Limit:** `cron/executions.db` is not read. NURSE reads it too, and may refuse a rerun that is
+  offered.
+
+## Actions
+
+The results list the actions above, but **the page shows no button for them yet:** an action on a
+job needs its identifier, which the page cannot send.
+
+## Names
+
+A job is shown by its identifier, or by the name that `modules.cron_jobs.job_labels` gives it in
+`stetho.yaml`. An identifier made of digits only must be in quotes.
+
+## Profiles
+
+With `profiles: auto`, the main profile is always expected, and another one if it has a
+`cron/jobs.json`. The rules of the [scheduler](scheduler.md#profiles) apply otherwise.
+
+## Card
+
+One item for each job, with its identifier, schedule, last and next run and number of failed runs
+in a row, when they can be used. An error is only said to be in the Hermes logs.
+
+| Case | Card |
+| --- | --- |
+| No job, or none enabled | `info` |
+| No problem | `ok`, with the number of enabled jobs without problem |
+| A job has a problem | The worst status; the sentence names the job |
+| The file, a job or the list of profiles cannot be used | At least `unknown` |
+| Only unknown because of the gateway or of the scheduler | Not assessed |
+
+## Anomalies
+
+One anomaly for each problem of a file, however many jobs share it.
+
+| Problem | Anomaly |
+| --- | --- |
+| File missing | `source_missing` |
+| File that cannot be opened or is too large | `source_unreadable` |
+| Not a JSON object | `parse_error` |
+| No list of jobs, a missing or wrong `id`, `enabled`, `last_status`, `next_run_at` or claim, a date without a usable format | `schema_changed` |
+| Unknown `state` or `last_status` | `unexpected_value` |
+| Impossible date or count, identifier used twice | `implausible_value` |
+
+A job without a usable identifier, and jobs that share one, are not listed.
+
+## Planned next
+
+- **Incidents** that Hermes records in `cron/executions.db`: type and start date, never their text.
+- **Pending deliveries** come with the [known weaknesses](weaknesses.md) (`delivery_backlog`).
+- A run longer than twice its usual duration: **postponed,** the usual duration is not defined.
+- **Not repeating the alerts of Hermes** comes with the [alerts](alerts.md).
+
+## Limits
+
+- **Nothing was tried on a real installation.** The format comes from the source code.
+- **A missing file is `unknown`.** Not verified: whether Hermes writes it before the first job.
+- The older shapes that Hermes repairs by itself, such as a bare list, are not read.
+- A new field of Hermes is not reported.
+- Hermes writes this file [readable by its owner only](../hermes/permissions.md). How STETHO can
+  read it is to be settled at [deployment](deployment.md).
+
+## Acceptance criteria
+
+- No name, prompt or error text appears in a result or an anomaly.
+- A missing, malformed or too large file, and a job that cannot be checked, never give `ok`.
+- A running job is never offered a rerun.
+- A gateway that does not run gives no problem of the jobs' own.
+
+`tests/stetho/test_cron_jobs.py` covers them; the size limit is that of
+[source reading](anomalies.md#reading-retries).
+
+## Decisions
+
+Decided on 2026-12-01. They depart from the initial specification where it differs.
+
+- **The name of Hermes is never shown:** identifier, or a label from the settings.
+- **Error texts are never shown.**
+- **Stuck after 2 hours only** for now.
+- **`blocked_config` and `state: error` warn without repair; `delivery_queued` is healthy.**
+- **A job that is not enabled** is only shown, whatever its last run.
