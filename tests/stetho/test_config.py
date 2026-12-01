@@ -337,7 +337,7 @@ def test_unreadable_key_name_is_not_quoted() -> None:
 
 def test_secrets_are_hidden_when_settings_are_printed() -> None:
     document = changed("auth.password", MARKER)
-    document["alerts"]["discord"]["webhook_url"] = f"https://example.invalid/{MARKER}"
+    document["alerts"]["discord"]["webhook_url"] = f"https://discord.com/api/webhooks/1/{MARKER}"
 
     config: Config = parse_config(document)
 

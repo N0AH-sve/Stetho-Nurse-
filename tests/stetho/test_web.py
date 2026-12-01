@@ -20,7 +20,9 @@ from openapi_spec_validator import validate
 from starlette.responses import Response
 from starlette.types import Message, Receive, Scope, Send
 
+from stetho import __main__ as program
 from stetho.__main__ import build_server, listening_socket
+from stetho.alerts.runner import AlertRunner
 from stetho.config import Config, Language, Secret, parse_config
 from stetho.i18n import load_translator
 from stetho.logs import setup_logging
@@ -547,3 +549,25 @@ def test_every_written_form_of_an_ipv6_address_is_the_same(sent: str) -> None:
     anyio.run(guard, guard_scope, receive, send)
 
     assert messages[0]["status"] == 200
+
+
+def test_every_reading_reaches_the_alerts_and_their_thread_ends_with_the_server(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    followed = threading.Event()
+    reports: list[Any] = []
+
+    class Recording:
+        def run_pass(self, report: Any, _now: object) -> None:
+            reports.append(report)
+            followed.set()
+
+    runner = AlertRunner(Recording())  # type: ignore[arg-type]  # a stand-in with run_pass only
+    monkeypatch.setattr(program, "build_alerts", lambda *_: runner)
+
+    with running(config()):
+        assert followed.wait(5)
+        assert "alerts" in {thread.name for thread in threading.enumerate()}
+
+    assert "alerts" not in {thread.name for thread in threading.enumerate()}
+    assert [sensor.id for sensor in reports[0].sensors][:2] == ["gateway", "platforms"]

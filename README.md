@@ -7,8 +7,8 @@ itself is neither modified nor upgraded, and no LLM is involved.
 > **Status: early development.** STETHO checks the `gateway`, `platforms`, `scheduler`,
 > `cron_jobs` and `kanban` modules periodically and shows their state on a status page and through an API. Both can
 > ask NURSE for an action, the page with buttons; NURSE runs it only if its actions are enabled, which is off by default.
-> The other modules and the alerts do not exist yet, and nothing has been tried on a real Hermes
-> installation.
+> Discord alerts exist too. The sessions and known weaknesses modules do not exist yet, and nothing
+> has been tried on a real Hermes installation, nor with a real Discord.
 
 ## How it works
 

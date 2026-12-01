@@ -192,8 +192,15 @@ class CronJobsSensor:
             ),
             actions=actions,
             target=job.id if actions else None,
+            quiet=self._hermes_alerted(reading, job, verdict),
             assessed=verdict.assessed,
         )
+
+    def _hermes_alerted(self, reading: JobsReading, job: Job, verdict: Verdict) -> bool:
+        """Hermes tells its operator of a failed job itself: STETHO must not say it twice."""
+        incident = reading.incidents.get(job.id)
+        failed = verdict.summary in ("failing", "failed", "not_delivered")
+        return failed and incident is not None and incident.hermes_alerted
 
     def _summary(self, job: Job, verdict: Verdict, now: datetime) -> str:
         key = f"cron_jobs.summary.{verdict.summary}"

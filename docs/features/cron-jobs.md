@@ -38,7 +38,9 @@ is read by `stetho/modules/cron_jobs/incidents.py`. A job with an incident that 
 closed incidents are not shown.
 
 - **Only shown:** an incident changes no status and offers no action.
-- **`error` and `error_sig` are never selected.**
+- **`error` and `error_sig` are never selected.** `alerted_at` is, to know that Hermes already
+  told its operator about a failed job: only whether it is there is kept, and the [alerts](alerts.md)
+  then say nothing of that job's failure.
 - **A missing database or table is normal:** Hermes creates them on first use. Any other failure
   is an anomaly, and the jobs keep their status.
 - At most 1000 incidents that are not over are read, the oldest first.
@@ -159,8 +161,8 @@ shown as such; an incident in an unknown state is not shown.
 
 - **Pending deliveries** come with the [known weaknesses](weaknesses.md) (`delivery_backlog`).
 - A run longer than twice its usual duration: **postponed,** the usual duration is not defined.
-- **Not repeating the alerts of Hermes** comes with the [alerts](alerts.md); the date when Hermes
-  alerted is not read yet.
+- **Not repeating the alerts of Hermes:** [done](alerts.md#what-is-followed). Only whether Hermes
+  alerted is read from the incident, never its date.
 
 ## Limits
 

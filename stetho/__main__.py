@@ -13,9 +13,12 @@ from types import FrameType
 
 import uvicorn
 
+from stetho.alerts.channel import DiscordChannel
+from stetho.alerts.engine import Alerts
+from stetho.alerts.runner import AlertRunner
 from stetho.config import Config, ConfigError, load_config
 from stetho.errors import summarise_error
-from stetho.i18n import TranslationError, load_translator
+from stetho.i18n import TranslationError, Translator, load_translator
 from stetho.logs import install_error_hooks, setup_logging
 from stetho.modules.gateway.rules import RulesError
 from stetho.probe import Probe, build_sensors
@@ -27,6 +30,16 @@ _CANNOT_START = 2
 _FAILED = 1
 
 
+def build_alerts(config: Config, translator: Translator) -> AlertRunner | None:
+    """Without a webhook, there is nothing to send to: STETHO says so and follows nothing."""
+    if not config.alerts.discord_webhook_url:
+        _LOG.info("no webhook is set: no alert will be sent")
+        return None
+    channel = DiscordChannel(config.alerts.discord_webhook_url)
+    state_file = config.paths.state_dir / "stetho-alerts.json"
+    return AlertRunner(Alerts(config, translator, channel, state_file))
+
+
 def build_server(config: Config, store: ReportStore) -> uvicorn.Server:
     """Everything that can refuse to start does so here, before anything is served."""
     translator = load_translator(config.language)
@@ -36,7 +49,7 @@ def build_server(config: Config, store: ReportStore) -> uvicorn.Server:
         timeout_seconds=config.probe.sensor_timeout_seconds,
         clock=lambda: datetime.now(UTC),
     )
-    app = create_app(config, translator, probe, store)
+    app = create_app(config, translator, probe, store, build_alerts(config, translator))
     return uvicorn.Server(
         uvicorn.Config(
             app,

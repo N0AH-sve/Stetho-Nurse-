@@ -162,7 +162,8 @@ def names(kind: type) -> set[str]:
     [
         # `stale` is added when the result is served.
         ("Sensor", names(SensorResult) | {"stale"}),
-        ("Item", names(Item)),
+        # `quiet` stays inside STETHO: it tells the alerts that Hermes already did.
+        ("Item", names(Item) - {"quiet"}),
         # The register adds the identifier and the times; the message is the translated text.
         (
             "Anomaly",

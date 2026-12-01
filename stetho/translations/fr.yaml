@@ -415,3 +415,14 @@ kanban:
     rate_limited: "Limite de débit"
     spawn_failed: "Démarrage impossible"
     gave_up: "Abandon"
+alerts:
+  title: "STETHO · Hermes"
+  line:
+    opened: "{level} · {name} : {summary}"
+    escalated: "Aggravé · maintenant {level} · {name} : {summary}"
+    unknown: "Impossible à vérifier depuis {age} · {name} : {summary}"
+    resolved: "Résolu · {name}, après {age}"
+    gone: "N'est plus suivi · {name}, depuis {age}"
+    advice: "Que faire : {advice}"
+    action: "Action · {action} : {result}"
+    proxy_denied: "À vérifier tout de suite · le proxy Docker a refusé un appel de NURSE pour l'action {action}"
