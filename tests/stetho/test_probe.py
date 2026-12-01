@@ -397,13 +397,18 @@ def test_modules_from_their_files_to_the_report(scenario: str, status: Status) -
     report = probe(*sensors).run_once()
 
     assert report.status is status
-    assert [result.id for result in report.sensors] == ["gateway", "platforms", "scheduler"]
+    assert [result.id for result in report.sensors] == [
+        "gateway",
+        "platforms",
+        "scheduler",
+        "cron_jobs",
+    ]
 
 
 def test_gateway_anomalies_reach_the_report_and_end(tmp_path: Path) -> None:
     broken = (FIXTURES / "invalid" / "truncated-json" / "gateway_state.json").read_bytes()
     (tmp_path / "gateway_state.json").write_bytes(broken)
-    sensors = build_sensors(config(tmp_path, "platforms", "scheduler"), TRANSLATOR)
+    sensors = build_sensors(config(tmp_path, "platforms", "scheduler", "cron_jobs"), TRANSLATOR)
     runner = Probe(sensors, TRANSLATOR, timeout_seconds=5, clock=lambda: NOW, sleep=lambda _: None)
     assert entry_codes(runner.run_once()) == [("gateway", AnomalyCode.PARSE_ERROR, 1)]
     healthy = (FIXTURES / "healthy" / "gateway_state.json").read_bytes()
@@ -417,10 +422,11 @@ def test_gateway_anomalies_reach_the_report_and_end(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("disabled", "expected"),
     [
-        (("gateway",), ["platforms", "scheduler"]),
-        (("platforms",), ["gateway", "scheduler"]),
-        (("scheduler",), ["gateway", "platforms"]),
-        (("gateway", "platforms", "scheduler"), []),
+        (("gateway",), ["platforms", "scheduler", "cron_jobs"]),
+        (("platforms",), ["gateway", "scheduler", "cron_jobs"]),
+        (("scheduler",), ["gateway", "platforms", "cron_jobs"]),
+        (("cron_jobs",), ["gateway", "platforms", "scheduler"]),
+        (("gateway", "platforms", "scheduler", "cron_jobs"), []),
     ],
 )
 def test_disabled_module_has_no_sensor(disabled: tuple[str, ...], expected: list[str]) -> None:

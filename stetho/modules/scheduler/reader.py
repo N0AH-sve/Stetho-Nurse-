@@ -96,6 +96,11 @@ class _Marker:
         return date
 
 
+def read_heartbeat(data_dir: Path, profile: str, *, now: datetime, sleep: Sleep) -> datetime | None:
+    """For another module. Its anomalies are left to the scheduler."""
+    return _Marker(data_dir, profile, now, sleep).read(HEARTBEAT)
+
+
 def read_scheduler(
     data_dir: Path, profile: str, *, adapter: GatewayAdapter, now: datetime, sleep: Sleep
 ) -> SchedulerReading:

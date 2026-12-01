@@ -1,0 +1,11 @@
+# Diagnosis rules of the cron jobs. A threshold can be changed in stetho.yaml, under
+# modules.cron_jobs.overrides.
+
+thresholds:
+  late_after_minutes: 15       # past its next run, a job is late
+  stuck_after_minutes: 120     # after this long, a running job may be stuck
+  failing_streak: 3            # failed runs in a row that make a job critical
+
+repairs:
+  rerun: RERUN_JOB             # runs the whole job again, not only its delivery
+  pause: PAUSE_JOB             # offered to a job that keeps failing

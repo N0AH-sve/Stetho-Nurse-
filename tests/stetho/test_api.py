@@ -201,8 +201,14 @@ def test_healthy_report() -> None:
     status, _ = check_every_read(api)
 
     assert (status["status"], status["summary"]) == ("ok", "Everything is working")
-    assert [sensor["id"] for sensor in status["sensors"]] == ["gateway", "platforms", "scheduler"]
+    assert [sensor["id"] for sensor in status["sensors"]] == [
+        "gateway",
+        "platforms",
+        "scheduler",
+        "cron_jobs",
+    ]
     assert [(sensor["advice"], sensor["stale"]) for sensor in status["sensors"]] == [
+        (None, False),
         (None, False),
         (None, False),
         (None, False),

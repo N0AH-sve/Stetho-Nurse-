@@ -36,6 +36,8 @@ GATEWAY_THRESHOLDS = (
 )
 PLATFORMS_THRESHOLDS = ("critical_after_minutes",)
 SCHEDULER_THRESHOLDS = ("silent_after_minutes", "failing_after_minutes")
+CRON_JOBS_THRESHOLDS = ("late_after_minutes", "stuck_after_minutes", "failing_streak")
+_JOB_ID = re.compile(r"[a-z0-9]{6,32}")
 
 
 class ConfigError(Exception):
@@ -123,6 +125,12 @@ class SchedulerSettings(ModuleSettings):
 
 
 @dataclass(frozen=True)
+class CronJobsSettings(ModuleSettings):
+    overrides: Mapping[str, int]  # thresholds changed by the installation
+    job_labels: Mapping[str, str]  # by job identifier: Hermes names are never shown
+
+
+@dataclass(frozen=True)
 class KanbanSettings(ModuleSettings):
     boards: Literal["all"] | tuple[str, ...]
 
@@ -138,7 +146,7 @@ class ModulesSettings:
     gateway: GatewaySettings
     platforms: PlatformsSettings
     scheduler: SchedulerSettings
-    cron_jobs: ModuleSettings
+    cron_jobs: CronJobsSettings
     kanban: KanbanSettings
     sessions: SessionsSettings
     weaknesses: ModuleSettings
@@ -387,6 +395,24 @@ def _scheduler(modules: _Section) -> SchedulerSettings:
     return SchedulerSettings(enabled=enabled, overrides=overrides)
 
 
+def _cron_jobs(modules: _Section) -> CronJobsSettings:
+    section = modules.section("cron_jobs")
+    enabled = section.boolean("enabled")
+    overrides = _overrides(section, CRON_JOBS_THRESHOLDS)
+    labels: dict[str, str] = {}
+    if section.has("job_labels"):
+        names = section.section("job_labels")
+        for identifier in names.unread_keys():
+            # In quotes if needed: YAML reads some identifiers as numbers.
+            if not isinstance(identifier, str) or not _JOB_ID.fullmatch(identifier):
+                raise ConfigError(f"{names.name}: invalid job identifier, in quotes if needed")
+            labels[identifier] = names.text(identifier)
+    section.close()
+    return CronJobsSettings(
+        enabled=enabled, overrides=overrides, job_labels=MappingProxyType(labels)
+    )
+
+
 def _kanban(modules: _Section) -> KanbanSettings:
     section = modules.section("kanban")
     enabled = section.boolean("enabled")
@@ -460,7 +486,7 @@ def parse_config(document: object) -> Config:
         gateway=_gateway(section),
         platforms=_platforms(section),
         scheduler=_scheduler(section),
-        cron_jobs=_module(section, "cron_jobs"),
+        cron_jobs=_cron_jobs(section),
         kanban=_kanban(section),
         sessions=_sessions(section),
         weaknesses=_module(section, "weaknesses"),

@@ -293,7 +293,7 @@ def test_missing_setting_is_refused(path: str) -> None:
         "hermes.profile",
         "modules.unknown_module",
         "modules.gateway.enable",
-        "modules.cron_jobs.overrides",
+        "modules.weaknesses.overrides",
         "modules.kanban.overrides",
         "alerts.telegram",
         "alerts.discord.webhook",

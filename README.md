@@ -4,9 +4,9 @@ Monitoring for [Hermes Agent](https://github.com/NousResearch/hermes-agent): see
 whether it works, get an alert when it breaks, and repair it with predefined actions. Hermes
 itself is neither modified nor upgraded, and no LLM is involved.
 
-> **Status: early development.** STETHO checks the `gateway`, `platforms` and `scheduler`
-> modules periodically and shows their state on a status page and through an API. Both can ask
-> NURSE for an action, the page with buttons; NURSE runs it only if its actions are enabled, which is off by default.
+> **Status: early development.** STETHO checks the `gateway`, `platforms`, `scheduler` and
+> `cron_jobs` modules periodically and shows their state on a status page and through an API. Both can
+> ask NURSE for an action, the page with buttons; NURSE runs it only if its actions are enabled, which is off by default.
 > The other modules and the alerts do not exist yet, and nothing has been tried on a real Hermes
 > installation.
 
