@@ -37,14 +37,15 @@ The page is at the root address of STETHO.
 - **Which buttons.** An action that the diagnosis offers and that the
   [summary of NURSE](actions.md#catalogue-summary) lists, with its label in the language of the
   installation, or in English. No button without a summary that is [sound and
-  recent](api.md#when-nurse-cannot-run-actions), nor on a stale report. **No button yet for an
-  action that needs a target:** no module offers one.
+  recent](api.md#when-nurse-cannot-run-actions), nor on a stale report. An action that needs a
+  target has a button only on an element that gives one, such as a [job](cron-jobs.md#actions);
+  the request then names it.
 - **Countdown.** While a restart would be refused as too soon, its buttons are disabled and show
   the seconds left, counted from the time the page arrived, whatever the clock of the browser.
   NURSE stays the one that decides.
 - **Confirmation.** A click opens a dialog of the page: the action, the card or element that
-  offers it, for a restart that Hermes will be interrupted a moment, and that NURSE checks the
-  request again. Cancel has the focus, and Escape cancels. Nothing is sent before the
+  offers it, for a restart that Hermes will be interrupted a moment, for `RERUN_JOB` that the whole
+  job runs again, and that NURSE checks the request again. Cancel has the focus, and Escape cancels. Nothing is sent before the
   confirmation. Screen readers get the warning as the description of the dialog.
 - **A confirmation does not outlive its button.** If a refresh, successful or not, leaves the
   button absent, hidden or counting down, the dialog closes and a line says that nothing was

@@ -146,6 +146,8 @@ class CronJobsSensor:
         text = self._translator.text
         verdict = evaluate(job, self._rules, now, scheduler_silent=silent)
         advice = None if verdict.advice is None else text(f"cron_jobs.advice.{verdict.advice}")
+        # An action names no profile: only the main one can be acted on.
+        actions = verdict.actions if reading.profile == ROOT_PROFILE else ()
         return Item(
             id=f"{reading.profile}/{job.id}",
             label=self._label(reading, job, several),
@@ -153,8 +155,8 @@ class CronJobsSensor:
             summary=self._summary(job, verdict, now),
             advice=advice,
             details=self._details(job, now),
-            # An action names no profile: only the main one can be acted on.
-            actions=verdict.actions if reading.profile == ROOT_PROFILE else (),
+            actions=actions,
+            target=job.id if actions else None,
             assessed=verdict.assessed,
         )
 

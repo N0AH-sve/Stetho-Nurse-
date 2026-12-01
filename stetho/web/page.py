@@ -14,6 +14,8 @@ from stetho.results import SensorResult, Status
 from stetho.web.report import View
 
 _PROBLEMS = (Status.CRITICAL, Status.WARN, Status.UNKNOWN)  # most severe first
+# Runs a whole job again, even to repeat a lost delivery: its confirmation says so.
+_RERUN = "RERUN_JOB"
 
 
 @dataclass(frozen=True)
@@ -55,6 +57,8 @@ class Button:
     subject: str  # the card, or the element of a card, that offers it
     restart: bool
     wait: int  # seconds before a restart may be asked again, or 0
+    target: str | None  # sent with the request, for an action that needs one
+    rerun: bool
 
 
 @dataclass(frozen=True)
@@ -91,12 +95,16 @@ class Page:
     log: tuple[LogRow, ...] | None  # None: the log cannot be read, which is not an empty one
 
 
-def _offers(sensors: tuple[SensorResult, ...]) -> Iterator[tuple[str, str, tuple[str, ...]]]:
-    """For each card and element: its key, its name and the actions of its diagnosis."""
+def _offers(
+    sensors: tuple[SensorResult, ...],
+) -> Iterator[tuple[str, str, tuple[str, ...], str | None]]:
+    """For each card and element: its key, its name, the actions of its diagnosis and the
+    target it can be named by."""
     for sensor in sensors:
-        yield sensor.id, sensor.title, sensor.actions
+        yield sensor.id, sensor.title, sensor.actions, None
         for item in sensor.items:
-            yield f"{sensor.id}/{item.id}", f"{sensor.title} · {item.label}", item.actions
+            key, name = f"{sensor.id}/{item.id}", f"{sensor.title} · {item.label}"
+            yield key, name, item.actions, item.target
 
 
 def _buttons(
@@ -108,16 +116,27 @@ def _buttons(
     allowed_at = catalogue.restart_allowed_at
     wait = 0 if allowed_at is None else max(0, ceil((allowed_at - now).total_seconds()))
     found: dict[str, tuple[Button, ...]] = {}
-    for key, subject, codes in _offers(sensors):
+    for key, subject, codes, target in _offers(sensors):
         buttons = []
         for code in codes:
             action = catalogue.actions.get(code)
-            # No button yet for an action that needs a target: no module offers one.
-            if action is None or action.target is not None:
+            # NURSE refuses an action without the target it needs.
+            if action is None or (action.target is not None and target is None):
                 continue
             label = action.labels.get(language, action.labels["en"])
             delay = wait if action.restart else 0
-            buttons.append(Button(f"{key}:{code}", code, label, subject, action.restart, delay))
+            buttons.append(
+                Button(
+                    key=f"{key}:{code}",
+                    action=code,
+                    label=label,
+                    subject=subject,
+                    restart=action.restart,
+                    wait=delay,
+                    target=None if action.target is None else target,
+                    rerun=code == _RERUN,
+                )
+            )
         if buttons:
             found[key] = tuple(buttons)
     return found

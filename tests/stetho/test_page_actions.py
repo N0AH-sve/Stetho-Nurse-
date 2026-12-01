@@ -48,7 +48,12 @@ class Page:
         }
         self.summary.write_text(json.dumps({**document, **changes}))
 
-    def diagnosis(self, card: tuple[str, ...] = (), element: tuple[str, ...] = ()) -> None:
+    def diagnosis(
+        self,
+        card: tuple[str, ...] = (),
+        element: tuple[str, ...] = (),
+        target: str | None = None,
+    ) -> None:
         items: tuple[Item, ...] = ()
         if element:
             items = (
@@ -58,6 +63,7 @@ class Page:
                     status=Status.WARN,
                     summary="Something",
                     actions=element,
+                    target=target,
                 ),
             )
         sensor = result("one", Status.WARN, title="A card", actions=card, items=items)
@@ -115,11 +121,41 @@ def test_the_problem_table_has_no_button(page: Page) -> None:
     assert "data-action" not in table
 
 
-def test_no_button_for_an_action_that_needs_a_target(page: Page) -> None:
+def test_no_button_for_an_action_that_needs_a_target_without_one(page: Page) -> None:
     page.nurse_says(RERUN)
-    page.diagnosis(card=("RERUN_JOB",))
+    page.diagnosis(card=("RERUN_JOB",), element=("RERUN_JOB",))
 
     assert page.buttons() == []
+
+
+def test_an_element_with_a_target_has_a_button_that_names_it(page: Page) -> None:
+    page.nurse_says(RERUN)
+    page.diagnosis(element=("RERUN_JOB",), target="abcdef012345")
+
+    html = page.html()
+
+    assert page.buttons() == ["RERUN_JOB"]
+    assert 'data-target="abcdef012345" data-rerun>Run again</button>' in html
+    assert "<p data-confirm-rerun>The whole job runs again" in html
+
+
+def test_an_action_without_target_is_sent_without_one(page: Page) -> None:
+    page.nurse_says(OTHER)
+    page.diagnosis(element=("OTHER_ONE",), target="abcdef012345")
+
+    button = re.search(r'<button type="button" data-action="OTHER_ONE"[^>]*>', page.html())
+
+    assert button is not None
+    assert "data-target" not in button.group()
+    assert "data-rerun" not in button.group()
+
+
+def test_the_script_sends_the_target_of_the_button_it_confirmed() -> None:
+    script = (STATIC / "page.js").read_text(encoding="utf-8")
+
+    assert "JSON.stringify({ action: request.action, target: request.target })" in script
+    # A button that now names another target does not keep a confirmation.
+    assert "button.dataset.target === request.target" in script
 
 
 @pytest.mark.parametrize(

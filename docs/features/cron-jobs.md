@@ -1,7 +1,7 @@
 # Cron jobs
 
 > Status: implemented from `cron/jobs.json` only, from made-up files. **Never tried on a real
-> installation.** [Incidents](#planned-next) and the [buttons](#actions) are not there yet.
+> installation.** [Incidents](#planned-next) are not there yet.
 
 ## Purpose
 
@@ -67,8 +67,9 @@ For each job, the first that matches wins.
 
 ## Actions
 
-The results list the actions above, but **the page shows no button for them yet:** an action on a
-job needs its identifier, which the page cannot send.
+The [page](status-page.md#actions) has a button for each action above that the summary of NURSE
+lists. Its request names the job by its identifier, given as the `target` of the element in the
+[API](api.md#reading-routes). The confirmation of a rerun says that the whole job runs again.
 
 ## Names
 

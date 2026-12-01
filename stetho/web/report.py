@@ -146,6 +146,7 @@ def _item_json(item: Item) -> Json:
         "assessed": item.assessed,
         "details": _details(item.details),
         "actions": list(item.actions),
+        "target": item.target,
     }
 
 

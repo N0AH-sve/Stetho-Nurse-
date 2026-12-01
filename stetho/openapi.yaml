@@ -366,7 +366,7 @@ components:
 
     Item:
       type: object
-      required: [id, label, status, summary, advice, details, actions, assessed]
+      required: [id, label, status, summary, advice, details, actions, target, assessed]
       additionalProperties: false
       properties:
         id: { $ref: "#/components/schemas/Text" }
@@ -381,6 +381,9 @@ components:
           type: array
           items: { $ref: "#/components/schemas/Detail" }
         actions: { $ref: "#/components/schemas/ActionCodes" }
+        target:
+          description: The target to give in a request for an action that needs one.
+          oneOf: [{ $ref: "#/components/schemas/ActionTarget" }, { type: "null" }]
         assessed: { $ref: "#/components/schemas/Assessed" }
 
     Sensor:

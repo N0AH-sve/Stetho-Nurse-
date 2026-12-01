@@ -14,7 +14,7 @@
 {% if key in page.buttons %}
 <div class="actions" data-actions hidden>
 {% for button in page.buttons[key] %}
-<p><button type="button" data-action="{{ button.action }}" data-focus="{{ button.key }}" data-label="{{ button.label }}" data-subject="{{ button.subject }}"{% if button.restart %} data-restart{% endif %}{% if button.wait %} data-wait="{{ button.wait }}" disabled{% endif %}>{{ button.label }}</button>
+<p><button type="button" data-action="{{ button.action }}" data-focus="{{ button.key }}" data-label="{{ button.label }}" data-subject="{{ button.subject }}"{% if button.target %} data-target="{{ button.target }}"{% endif %}{% if button.rerun %} data-rerun{% endif %}{% if button.restart %} data-restart{% endif %}{% if button.wait %} data-wait="{{ button.wait }}" disabled{% endif %}>{{ button.label }}</button>
 {% if button.wait %}<span class="wait">{{ t("page.action.wait") }} <span data-countdown>{{ button.wait }}</span> s</span>{% endif %}</p>
 {% endfor %}
 </div>
@@ -151,6 +151,7 @@
 <div id="confirm-description">
 <p>{{ t("page.action.subject") }} <strong data-confirm-subject></strong></p>
 <p data-confirm-restart>{{ t("page.action.confirm_restart") }}</p>
+<p data-confirm-rerun>{{ t("page.action.confirm_rerun") }}</p>
 <p>{{ t("page.action.confirm") }}</p>
 </div>
 <p class="choices"><button type="button" data-cancel autofocus>{{ t("page.action.cancel") }}</button>
