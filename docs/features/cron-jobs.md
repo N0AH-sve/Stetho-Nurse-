@@ -1,7 +1,7 @@
 # Cron jobs
 
-> Status: implemented from `cron/jobs.json` only, from made-up files. **Never tried on a real
-> installation.** [Incidents](#planned-next) are not there yet.
+> Status: implemented, from made-up files and databases. **Never tried on a real
+> installation.**
 
 ## Purpose
 
@@ -27,6 +27,32 @@ The schedule is rebuilt from the interval or the cron line, never from its `disp
 | `last_error`, `last_delivery_error` | Only whether one of them is there |
 
 Dates need a time zone, from 2020 on. A past date may be 5 minutes ahead at most.
+
+## Incidents of Hermes
+
+The table `cron_incidents` of `cron/executions.db`, [described here](../hermes/cron.md#table-cron_incidents),
+is read by `stetho/modules/cron_jobs/incidents.py`. A job with an incident that is still open,
+`detected` or `alerted`, shows its **type and since when**, from the oldest one. Resolved and
+closed incidents are not shown.
+
+- **Only shown:** an incident changes no status and offers no action.
+- **`error` and `error_sig` are never selected.**
+- **A missing database or table is normal:** Hermes creates them on first use. Any other failure
+  is an anomaly, and the jobs keep their status.
+- At most 1000 incidents that are not over are read, the oldest first.
+
+### Reading a database
+
+`stetho/databases.py` is the only way STETHO reads a Hermes database. Like
+[NURSE](actions.md#checks-in-hermes), it never asks to write, follows no link below the data
+folder, side files included, refuses a database with a `-journal` file, and opens one without
+`-wal` or `-shm` as `immutable`, dropping the reading if the file changes meanwhile. A query
+names its columns and is limited in rows and to 2 s. An unreadable or locked database is read
+again like a [file](anomalies.md#reading-retries); SQLite waits 0.5 s for a lock at each try.
+
+**Read-only mount required:** with `mode=ro` on a folder it may write, SQLite can create or change
+the side files of Hermes. **Not verified:** that every database can be read through such a mount.
+See [deployment](deployment.md#decisions).
 
 ## When the jobs are assessed
 
@@ -62,8 +88,8 @@ For each job, the first that matches wins.
 - **Main profile only** for actions, since an action names no profile.
 - **Thresholds.** `modules.cron_jobs.overrides.late_after_minutes`, `stuck_after_minutes` and
   `failing_streak` in `stetho.yaml`.
-- **Limit:** `cron/executions.db` is not read. NURSE reads it too, and may refuse a rerun that is
-  offered.
+- **Limit:** the runs of `cron/executions.db` are not read, only its incidents. NURSE reads them,
+  and may refuse a rerun that is offered.
 
 ## Actions
 
@@ -109,12 +135,17 @@ One anomaly for each problem of a file, however many jobs share it.
 
 A job without a usable identifier, and jobs that share one, are not listed.
 
+For the incidents: `source_unreadable` (with `locked` for a held lock), `parse_error` for a file
+that is not a database, `schema_changed` for a missing column, `unexpected_value` for an unknown
+state or type, and `implausible_value` for an unusable date. A type that STETHO does not know is
+shown as such; an incident in an unknown state is not shown.
+
 ## Planned next
 
-- **Incidents** that Hermes records in `cron/executions.db`: type and start date, never their text.
 - **Pending deliveries** come with the [known weaknesses](weaknesses.md) (`delivery_backlog`).
 - A run longer than twice its usual duration: **postponed,** the usual duration is not defined.
-- **Not repeating the alerts of Hermes** comes with the [alerts](alerts.md).
+- **Not repeating the alerts of Hermes** comes with the [alerts](alerts.md); the date when Hermes
+  alerted is not read yet.
 
 ## Limits
 
@@ -132,8 +163,8 @@ A job without a usable identifier, and jobs that share one, are not listed.
 - A running job is never offered a rerun.
 - A gateway that does not run gives no problem of the jobs' own.
 
-`tests/stetho/test_cron_jobs.py` covers them; the size limit is that of
-[source reading](anomalies.md#reading-retries).
+`tests/stetho/test_cron_jobs.py` and `tests/stetho/test_cron_incidents.py` cover them; the size
+limit is that of [source reading](anomalies.md#reading-retries).
 
 ## Decisions
 

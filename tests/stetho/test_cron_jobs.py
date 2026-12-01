@@ -1,6 +1,8 @@
 """The cron jobs sensor, from made-up job files."""
 
 import json
+import sqlite3
+from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -477,3 +479,31 @@ def test_every_case_has_its_words(tmp_path: Path, language: Language) -> None:
 
         assert "Made-up" not in repr(found)
         assert "Sample" not in repr(found)
+
+
+@pytest.mark.parametrize(
+    ("language", "value"),
+    [(Language.EN, "Authentication, for 3 h"), (Language.FR, "Authentification, depuis 3 h")],
+)
+def test_an_incident_of_hermes_is_shown_without_changing_the_status(
+    tmp_path: Path, language: Language, value: str
+) -> None:
+    (tmp_path / "cron").mkdir(parents=True)
+    schema = (FIXTURES / "schema" / "incidents.sql").read_text("utf-8")
+    with closing(sqlite3.connect(tmp_path / "cron" / "executions.db")) as connection:
+        connection.executescript(schema)
+        connection.execute(
+            "INSERT INTO cron_incidents (id, job_id, error_sig, state, failure_type, "
+            "first_seen_at, last_seen_at, error) VALUES ('1', ?, 'x', 'alerted', 'auth', ?, ?, ?)",
+            (JOB, at(3 * 3600), at(60), MARKER),
+        )
+        connection.commit()
+    gateway(tmp_path)
+    ticker(tmp_path)
+    jobs_file(tmp_path, job())
+
+    found = run(tmp_path, language)
+
+    (item,) = found.result.items
+    assert (item.status, item.details[-1].value) == (Status.OK, value)
+    assert MARKER not in repr(found)
