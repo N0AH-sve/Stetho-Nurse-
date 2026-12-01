@@ -61,7 +61,13 @@ class Page:
         (self.folder / "_log.json").write_text(json.dumps(list(entries)))
 
     def labels(self) -> None:
-        action = {"code": "RESTART_GATEWAY", "label": LABEL, "target": None, "restart": True}
+        action = {
+            "code": "RESTART_GATEWAY",
+            "label": LABEL,
+            "target": None,
+            "auto": False,
+            "restart": True,
+        }
         summary = {
             "written_at": NOW.isoformat(),
             "actions_allowed": True,

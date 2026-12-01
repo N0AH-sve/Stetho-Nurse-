@@ -2,8 +2,9 @@
 
 > Status: NURSE receives [requests](#requests), [checks them in Hermes](#checks-in-hermes) and
 > [runs the manual ones](#running-an-action) when `manual_actions` is true, which is not the case
-> in the example. It publishes the [summary](#catalogue-summary) for the buttons. Automatic
-> actions do not exist yet. STETHO can [ask for an action](api.md#actions), also with the
+> in the example. It publishes the [summary](#catalogue-summary) for the buttons, and accepts
+> [automatic requests](#automatic-requests) when `auto_actions` is true, which is not the case in
+> the example. STETHO can [ask for an action](api.md#actions), also with the
 > [buttons of its page](status-page.md#actions). **Never
 > tried against a real Docker, proxy or Hermes.**
 
@@ -97,6 +98,8 @@ seen.
 - **Automatic requests.** NURSE accepts a request marked automatic only if the catalogue allows
   it for that action. A total hourly cap applies whatever the origin, because STETHO could lie
   about it.
+- **Suspension.** After any result `unverified`, whoever asked and whatever its anomaly, NURSE
+  refuses automatic requests for one hour. Decided on 2026-12-01.
 - **Two timeouts.** The command and the verification of its effect have separate timeouts.
 - **Shared directories.** STETHO and NURSE run as different users and share a group with limited
   rights.
@@ -128,7 +131,7 @@ The first check that fails gives the `refusal_reason`.
 | A prescription of the contract, named after its identifier, without other or repeated field | `invalid_request` |
 | Created at most 5 minutes ago, and at most 1 minute ahead | `expired` |
 | The action is in the catalogue | `unknown_action` |
-| The request is not automatic: automatic actions come after the alerts | `auto_disabled` |
+| An automatic request: `auto_actions` is true, the action allows it, and [nothing suspends it](#automatic-requests) | `auto_disabled` |
 | No action is running | `busy` |
 | A target only when the action has one, within [both limits](#catalogue) | `invalid_target` |
 | [Hermes allows it](#checks-in-hermes) | `state_unreadable`, `target_not_found` or `not_relevant` |
@@ -269,6 +272,28 @@ leaves the requests waiting.
 - Once the interrupted actions are answered, a public log that cannot be written does not stop
   NURSE: a later refusal or ended action writes it again.
 
+## Automatic requests
+
+A request whose origin is `auto` is accepted only when all of this holds, else it is refused with
+`auto_disabled`, whose text says "off or suspended":
+
+- `auto_actions` is true in `nurse.toml`: the switch of all automatic actions;
+- the catalogue allows it for this action, which only `RESTART_GATEWAY` can, with its exact
+  command;
+- **no action ended `unverified` in the last hour.** An action of any origin counts, as does one
+  that an interruption left unanswered. A date that cannot be read, or in the future after a
+  change of the clock, counts too: when in doubt, nothing runs by itself.
+
+An accepted request is then checked like a manual one: the target, [Hermes](#checks-in-hermes)
+(for the gateway, `desired_state` must be `running`), one action at a time, 120 s between two
+restarts, and the hourly limits, 2 automatic runs for the action and the total cap, whatever the
+origin. Their buttons are never concerned. `manual_actions` must be true too, since nothing else
+can run a command.
+
+NURSE does not decide **when** to ask: that is [STETHO's part](api.md#actions), which this
+page does not describe. **Limit:** a suspension is read from the actions that the state still
+lists, the last 80, so more actions than that within the hour would forget it.
+
 ## Catalogue summary
 
 NURSE publishes `_catalogue.json` in the results folder, which STETHO can only read. Its format
@@ -280,7 +305,11 @@ and readable by the group.
 | `written_at` | When it was written. **Missing or older than 2 minutes, no button is shown** |
 | `actions_allowed` | False while no action can be run |
 | `restart_allowed_at` | Until when a restart is [too soon](#checks-in-order), or null. The page shows it as a countdown; NURSE stays the one that decides |
-| `actions` | For each action of the catalogue: `code`, `label`, `target` (`cron_job`, `kanban_task` or null) and `restart`. Never a command, a user, a pattern or a limit |
+| `actions` | For each action of the catalogue: `code`, `label`, `target` (`cron_job`, `kanban_task` or null), `auto` and `restart`. Never a command, a user, a pattern or a limit |
+
+`auto` is true when NURSE would run the action now if STETHO asked for it **without a person**:
+`auto_actions` is true, the action allows it, and nothing [suspends](#automatic-requests) it. It
+changes nothing for the buttons.
 
 - It is written at the first pass, then every 30 s, also during a long action, and as soon as an
   action starts.
@@ -431,7 +460,6 @@ Decided on 2026-11-27.
 
 ### Execution
 
-- **Manual actions first.** Automatic requests stay refused until the alerts exist.
 - **Catalogue.** The five actions, without `gateway start`. A restart without effect is
   `unverified`.
 - **Docker proxy.** `wollomatic/socket-proxy` with a pinned image. Reading the description of

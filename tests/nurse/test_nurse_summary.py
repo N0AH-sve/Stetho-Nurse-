@@ -40,12 +40,13 @@ def test_the_summary_lists_the_actions_of_the_catalogue(tmp_path: Path) -> None:
     assert document["written_at"] == "2026-01-15T12:00:00Z"
     assert document["actions_allowed"] is True
     assert document["restart_allowed_at"] is None
-    assert [(a["code"], a["target"], a["restart"]) for a in document["actions"]] == [
-        ("RESTART_GATEWAY", None, True),
-        ("RESTART_CONTAINER", None, True),
-        ("RERUN_JOB", "cron_job", False),
-        ("PAUSE_JOB", "cron_job", False),
-        ("UNBLOCK_KANBAN_TASK", "kanban_task", False),
+    # The switch of automatic actions is off in the example.
+    assert [(a["code"], a["target"], a["auto"], a["restart"]) for a in document["actions"]] == [
+        ("RESTART_GATEWAY", None, False, True),
+        ("RESTART_CONTAINER", None, False, True),
+        ("RERUN_JOB", "cron_job", False, False),
+        ("PAUSE_JOB", "cron_job", False, False),
+        ("UNBLOCK_KANBAN_TASK", "kanban_task", False, False),
     ]
     for item in document["actions"]:
         assert item["label"] == dict(ACTIONS[item["code"]].labels)
@@ -57,7 +58,9 @@ def test_the_summary_holds_nothing_of_how_an_action_is_run(tmp_path: Path) -> No
     document = published(tmp_path)
 
     assert set(document) == {"written_at", "actions_allowed", "restart_allowed_at", "actions"}
-    assert all(set(a) == {"code", "label", "target", "restart"} for a in document["actions"])
+    assert all(
+        set(a) == {"code", "label", "target", "auto", "restart"} for a in document["actions"]
+    )
     text = json.dumps(document)
     for secret in ("argv", "--reason", "hermes cron", "[a-z0-9]", "timeout"):
         assert secret not in text

@@ -55,6 +55,8 @@ SUMMARY_EVERY = timedelta(seconds=30)
 MAX_AGE = timedelta(minutes=5)
 MAX_ADVANCE = timedelta(minutes=1)
 RESTART_SPACING_SECONDS = 120  # between two restarts, of either kind and any origin
+# After an action whose effect could not be seen, nothing more runs by itself for this long.
+AUTO_SUSPENSION = timedelta(hours=1)
 RESTART_VERIFICATION = "gateway_restarted"
 
 
@@ -141,6 +143,25 @@ def read_request(folder: int, name: str) -> bytes | None:
         return None
     finally:
         os.close(descriptor)
+
+
+def auto_suspended(state: State, now: datetime) -> bool:
+    """Whether an action ended without its effect being seen, less than an hour ago.
+
+    Any origin counts. What cannot be read counts too: when in doubt, nothing runs by itself.
+    """
+    for entry in state.actions:
+        result = entry["result"]
+        if result["status"] != "unverified":
+            continue
+        try:
+            finished = datetime.fromisoformat(result["finished_at"])
+        except (TypeError, ValueError):
+            return True
+        # A date in the future, after a change of the clock, also counts.
+        if finished.utcoffset() is None or now - finished < AUTO_SUSPENSION:
+            return True
+    return False
 
 
 def limit_reached(state: State, action: Action, origin: str, maximum: int, now: int) -> str | None:
@@ -237,6 +258,7 @@ class Reception:
         self._unwritten = False
         self._started = None
         self._runner.written()
+        self._summarized_at = None  # a result may suspend the automatic actions
         _LOG.info("action %s ended: %s", result["rx_id"], result["status"])
 
     def _keep_recorded(self, state: State, started: tuple[dict[str, Any], Launch, str]) -> bool:
@@ -320,7 +342,8 @@ class Reception:
             if len(state.handled) >= MAX_HANDLED:
                 state = None
         try:
-            write_summary(self._settings.results_dir, summary(self._actions, state, now))
+            document = summary(self._actions, state, now, auto_actions=self._settings.auto_actions)
+            write_summary(self._settings.results_dir, document)
         except OSError as error:
             if not self._summary_failed:  # tried again at the next pass
                 # The message could hold a path of the installation.
@@ -459,8 +482,10 @@ class Reception:
         action = self._actions.get(request.action)
         if action is None:
             return "unknown_action"
-        if request.origin == "auto":
-            return "auto_disabled"  # automatic actions come after the alerts
+        if request.origin == "auto" and not (
+            self._settings.auto_actions and action.auto and not auto_suspended(state, now)
+        ):
+            return "auto_disabled"  # off, not allowed for this action, or suspended
         if self._runner is not None and self._runner.busy:
             return "busy"
         if action.target is None:
@@ -476,10 +501,13 @@ class Reception:
         return reason
 
 
-def summary(actions: Mapping[str, Action], state: State | None, now: datetime) -> dict[str, Any]:
+def summary(
+    actions: Mapping[str, Action], state: State | None, now: datetime, *, auto_actions: bool
+) -> dict[str, Any]:
     """The `CatalogueSummary` of the API: never a command. Without a `state`, no action.
 
-    `state` must have forgotten what is older than an hour.
+    `state` must have forgotten what is older than an hour. `auto` of an action is true only
+    when it may run by itself now: the switch is on, the action allows it and nothing suspends it.
     """
     document: dict[str, Any] = {
         "written_at": timestamp(now),
@@ -494,11 +522,13 @@ def summary(actions: Mapping[str, Action], state: State | None, now: datetime) -
         allowed_at = max(restarts) + RESTART_SPACING_SECONDS
         if allowed_at > now.timestamp():
             document["restart_allowed_at"] = timestamp(datetime.fromtimestamp(allowed_at, UTC))
+    automatic = auto_actions and not auto_suspended(state, now)
     document["actions"] = [
         {
             "code": action.code,
             "label": dict(action.labels),
             "target": None if action.target is None else action.target.kind,
+            "auto": automatic and action.auto,
             "restart": action.verify == RESTART_VERIFICATION,
         }
         for action in actions.values()

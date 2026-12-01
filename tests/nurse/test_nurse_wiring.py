@@ -67,12 +67,13 @@ class Nurse:
         execution: Execution | None = None,
         hermes: Hermes | None = None,
         enabled: bool = True,
+        auto: bool = False,
     ) -> None:
         self.path = tmp_path
         self.moment = NOW
         self.execution = execution or Execution()
         self.waiting: list[Callable[[], None]] = []
-        self.settings = replace(settings(tmp_path), manual_actions=enabled)
+        self.settings = replace(settings(tmp_path), manual_actions=enabled, auto_actions=auto)
         records.create_state_files(self.settings.log_dir, load_state(self.settings.log_dir))
         runner = Runner(
             hermes or Hermes(), self.execution, lambda: self.moment, self.waiting.append

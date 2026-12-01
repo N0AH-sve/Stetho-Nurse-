@@ -21,10 +21,23 @@ RESTART = {
     "code": "RESTART_GATEWAY",
     "label": {"en": "Restart the gateway", "fr": "Redémarrer le gateway"},
     "target": None,
+    "auto": False,
     "restart": True,
 }
-OTHER = {"code": "OTHER_ONE", "label": {"en": "Other one"}, "target": None, "restart": False}
-RERUN = {"code": "RERUN_JOB", "label": {"en": "Run again"}, "target": "cron_job", "restart": False}
+OTHER = {
+    "code": "OTHER_ONE",
+    "label": {"en": "Other one"},
+    "target": None,
+    "auto": False,
+    "restart": False,
+}
+RERUN = {
+    "code": "RERUN_JOB",
+    "label": {"en": "Run again"},
+    "target": "cron_job",
+    "auto": False,
+    "restart": False,
+}
 
 
 @pytest.fixture(autouse=True)
@@ -176,6 +189,8 @@ def test_the_script_sends_the_target_of_the_button_it_confirmed() -> None:
         {"actions": [{**OTHER, "label": {"en": "x", "de": "y"}}]},
         {"actions": [{**OTHER, "target": []}]},
         {"actions": [{**OTHER, "restart": "no"}]},
+        {"actions": [{**OTHER, "auto": "yes"}]},
+        {"actions": [{k: v for k, v in OTHER.items() if k != "auto"}]},
     ],
 )
 def test_no_button_without_a_sound_and_recent_summary(page: Page, changes: dict[str, Any]) -> None:

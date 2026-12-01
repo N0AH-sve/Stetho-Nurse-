@@ -617,7 +617,7 @@ components:
 
     CatalogueAction:
       type: object
-      required: [code, label, target, restart]
+      required: [code, label, target, auto, restart]
       additionalProperties: false
       properties:
         code: { $ref: "#/components/schemas/ActionCode" }
@@ -632,6 +632,11 @@ components:
         target:
           description: What the action applies to, or null.
           enum: [cron_job, kanban_task, null]
+        auto:
+          description: >
+            True when NURSE would run this action now if STETHO asks for it without a person:
+            the switch of automatic actions is on, the action allows it, and nothing suspends it.
+          type: boolean
         restart: { type: boolean }
 
     ActionLogEntry:
