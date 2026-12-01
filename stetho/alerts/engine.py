@@ -24,6 +24,8 @@ from stetho.results import Item, SensorResult, Status
 _LOG = logging.getLogger(__name__)
 # Without a diagnosis for this long, STETHO is blind: that is told too.
 UNKNOWN_AFTER = timedelta(minutes=10)
+# Each is bounded by the time limit of the call, not by a total: a few at a time.
+MAX_SENDS = 5
 _SEPARATOR = "|"  # between the sensor and the element: the identifier of a sensor has none
 _LEVELS = {Status.OK: 0, Status.INFO: 0, Status.UNKNOWN: 1, Status.WARN: 2, Status.CRITICAL: 3}
 _PROBLEM = 2  # from `warn`
@@ -106,9 +108,14 @@ class Alerts:
         blocks += self._follow(report, now)
         blocks += self._actions(now)
         self._state.outbox += self._messages_of(blocks)
-        del self._state.outbox[: -saved.MAX_OUTBOX]
-        self._flush()
-        failure = saved.save(self._file, self._state)
+        if len(self._state.outbox) > saved.MAX_OUTBOX:
+            lost = len(self._state.outbox) - saved.MAX_OUTBOX
+            _LOG.error("%s alert messages were lost: too many wait to be sent", lost)
+            del self._state.outbox[:lost]
+        try:
+            self._flush()
+        finally:
+            failure = saved.save(self._file, self._state)
         # Said when it starts and when it ends: not at every reading.
         if failure != self._unsaved:
             if failure is None:
@@ -126,9 +133,13 @@ class Alerts:
             blocks += self._step(item, now)
         reliable = _reliable(report)
         present = {sensor.id for sensor in report.sensors}
+        explained = {sensor.id for sensor in report.sensors if _covered(sensor)}
         for key in list(self._state.elements):
             sensor = key.partition(_SEPARATOR)[0]
-            if key not in seen and (sensor in reliable or sensor not in present):
+            if key in explained:
+                # Still a problem, now said by an element: not a card that is gone.
+                del self._state.elements[key]
+            elif key not in seen and (sensor in reliable or sensor not in present):
                 blocks += self._missing(key, now)
         return blocks
 
@@ -223,7 +234,12 @@ class Alerts:
         except (exchange.UnreadableError, OSError):
             return []  # tried again at the next reading
         known = set(self._state.actions_seen)
-        ended = [entry for entry in reversed(entries) if entry["result"]["rx_id"] not in known]
+        # `queued` has no end yet: it is told when it has one.
+        ended = [
+            entry
+            for entry in reversed(entries)
+            if entry["result"]["rx_id"] not in known and entry["result"]["status"] != "queued"
+        ]
         self._state.actions_seen += [entry["result"]["rx_id"] for entry in ended]
         del self._state.actions_seen[: -saved.MAX_ACTIONS_SEEN]
         if not self._state.actions_started:
@@ -285,10 +301,14 @@ class Alerts:
         return messages
 
     def _flush(self) -> None:
+        """At most `MAX_SENDS` messages: the others wait, so that one reading stays short."""
         sent = 0
-        for text in self._state.outbox:
-            delivery = self._channel.send(text)
-            if delivery is Delivery.RETRY:
-                break  # the next ones would wait as well, and the order is kept
-            sent += 1  # sent, or refused for good
-        del self._state.outbox[:sent]
+        try:
+            for text in self._state.outbox[:MAX_SENDS]:
+                delivery = self._channel.send(text)
+                if delivery is Delivery.RETRY:
+                    break  # the next ones would wait as well, and the order is kept
+                sent += 1  # sent, or refused for good
+        finally:
+            # Whatever went out is not sent again, even if the channel failed in a strange way.
+            del self._state.outbox[:sent]

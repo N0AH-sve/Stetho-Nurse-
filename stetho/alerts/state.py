@@ -152,6 +152,8 @@ def save(path: Path, state: State) -> str | None:
         temporary = Path(name)
         with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
             json.dump(_dump(state), stream)
+            stream.flush()
+            os.fsync(stream.fileno())  # an empty file after a power cut would read as no state
         temporary.replace(path)
     except OSError as error:
         return type(error).__name__

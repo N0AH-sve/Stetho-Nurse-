@@ -40,7 +40,10 @@ The 10 minutes are fixed in the code: without them STETHO, blind, would stay mut
 - **Gone.** An element that is no longer in a card that can list it is told as **no longer
   followed**, not resolved. Nothing is told while the card cannot be checked or is not assessed.
   A card that disappears, because its module was turned off, is told the same way.
-- **Grouped.** What one reading gives goes in as few messages as fit in 1900 characters.
+- **Grouped.** What one reading gives goes in as few messages as fit in 1900 characters. At most 5
+  go out at each reading; the others wait for the next one.
+- **A card that an element explains.** When an element takes over the problem of a card, the card
+  is dropped silently: it is not "no longer followed".
 - **Hermes already alerted.** With `alerts.skip_if_hermes_already_alerted`, a job that failed and
   has an open incident that Hermes [already told](cron-jobs.md#incidents-of-hermes) is followed
   without a message, and its end is not told. Its other problems are told.
@@ -64,8 +67,10 @@ the one of the [summary of NURSE](actions.md#catalogue-summary) when it is recen
 
 A refusal of the Docker proxy is told **at once**, whatever else happened.
 
-At the first reading, the log is only noted: nothing that happened before is news. At most 100
-entries are read each time, so more actions than that between two readings are missed.
+At the first reading, the log is only noted: nothing that happened before is news. An action that
+is only waiting is told once it has ended. At most 100 entries are read each time, so more actions
+than that between two readings are missed. A refusal of the proxy is told at the first reading
+that sees it in the log.
 
 ### What is not told
 
@@ -92,12 +97,14 @@ The channel is a separate part (`stetho/alerts/channel.py`). Discord only for no
 - **Webhook.** `alerts.discord.webhook_url` in `stetho.yaml`: empty, or the address that Discord
   gives (`https://discord.com/api/webhooks/<id>/<token>`, or `discordapp.com`). Anything else
   stops STETHO at start, without quoting it: a message must go to nothing else.
-- **Sending.** One POST, 10 s at most. No redirection is followed and no proxy of the environment
+- **Sending.** One POST. The limit of 10 s applies to each wait of the connection, **not to the
+  call as a whole**: a slow server or name resolution can take longer. No redirection is followed and no proxy of the environment
   is used. The address is a secret: it is never in a log or an error. Only the status code or the
-  type of the error is.
+  type of the error is. Whatever else goes wrong in the call, such as an answer that is not HTTP,
+  is a failure that may pass.
 - **Failures.** A refusal that may pass, such as 429 or 5xx, or no answer, keeps the message in
   the state, and it is sent again at the next reading, in order. Any other refusal drops the
-  message, since it would never pass. At most 50 messages wait: the oldest are dropped.
+  message, since it would never pass. At most 50 messages wait: the oldest are dropped, and the log says how many.
 - **Telegram** can come later; it needs a bot token, used only to send.
 
 ## Limits
@@ -107,6 +114,9 @@ The channel is a separate part (`stetho/alerts/channel.py`). Discord only for no
 - A message can be lost: when the state cannot be saved, when the channel refuses it, or when more
   than 50 wait.
 - The 10 minutes of `unknown`, and the grouping, are not settings.
+- **No hysteresis beyond the readings:** an element that is bad for 2 readings, good for 2, and so
+  on, is told at each change.
+- A redirection answer drops the message, as any other refusal.
 - A card that stays `unknown` and assessed is told once, not at each reading.
 
 ## Acceptance criteria

@@ -623,3 +623,78 @@ def test_the_channel_is_a_separate_part() -> None:
     channel: Channel = FakeChannel()
 
     assert channel.send("x") is Delivery.SENT
+
+
+# --- Review of the alerts ----------------------------------------------------------------------
+
+
+class Breaking:
+    """A channel that fails in a way that no `Delivery` tells, on the given calls."""
+
+    def __init__(self, fail_on: set[int]) -> None:
+        self.calls: list[str] = []
+        self.sent = self.calls  # what `World` counts
+        self.fail_on = fail_on
+
+    def send(self, text: str) -> Delivery:
+        self.calls.append(text)
+        if len(self.calls) in self.fail_on:
+            raise RuntimeError(MARKER)
+        return Delivery.SENT
+
+
+def test_a_channel_that_breaks_neither_repeats_messages_nor_loses_the_state(
+    world: World,
+) -> None:
+    breaking = Breaking({2})
+    world.channel = breaking  # type: ignore[assignment]  # the stand-in has the same `send`
+    world.alerts = world.start()
+    many = tuple(card(Status.CRITICAL, f"s{number}", summary="x" * 1500) for number in range(3))
+    world.read(*many)
+
+    with pytest.raises(RuntimeError):
+        world.read(*many)
+
+    state = json.loads((world.folder / "alerts.json").read_text())
+    assert len(breaking.calls) == 2
+    assert len(state["outbox"]) == 2  # the first one went, the others wait
+    world.read(*many)
+    assert len(set(breaking.calls)) == len(breaking.calls) - 1  # only the broken one is repeated
+
+
+def test_only_a_few_messages_go_out_at_each_reading_and_the_loss_is_said(
+    world: World, caplog: pytest.LogCaptureFixture
+) -> None:
+    world.channel.answers = [Delivery.RETRY]
+    many = tuple(
+        card(Status.CRITICAL, f"s{number:03}", summary="x" * 1500) for number in range(120)
+    )
+
+    world.read(*many)
+    world.read(*many)
+
+    assert len(world.channel.sent) == 0  # the first one is retried: nothing goes out
+    assert "alert messages were lost" in caplog.text
+    world.read(*many)
+    assert len(world.channel.sent) == 5
+
+
+def test_a_card_that_an_element_now_explains_is_not_told_as_gone(world: World) -> None:
+    world.read(card(Status.WARN, items=(element("a", Status.OK),)), times=2)
+    explained = card(Status.WARN, items=(element("a", Status.WARN),))
+
+    sent = world.read(explained, times=4)
+
+    assert [("No longer followed" in text, "Label a" in text) for text in sent] == [(False, True)]
+    assert not any("Resolved" in text for text in sent)
+
+
+def test_an_action_that_is_only_waiting_is_told_when_it_ends(world: World) -> None:
+    log(world)
+    world.read(card(Status.OK))
+    log(world, entry("queued", rx_id="rx-1", started_at=None, finished_at=None))
+
+    assert world.read(card(Status.OK)) == []
+    log(world, entry("done", rx_id="rx-1"))
+
+    assert "Done." in world.read(card(Status.OK))[0]

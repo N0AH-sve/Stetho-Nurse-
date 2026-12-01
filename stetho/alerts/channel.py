@@ -59,6 +59,7 @@ class DiscordChannel:
             _LOG.error("Discord answered %s", error.code)
             retry = error.code == 429 or error.code >= 500  # noqa: PLR2004
             return Delivery.RETRY if retry else Delivery.REFUSED
-        except (OSError, ValueError) as error:
+        except Exception as error:  # noqa: BLE001 - whatever the network does, it is tried again
+            # Never the message: it may hold the address.
             _LOG.error("Discord cannot be reached: %s", type(error).__name__)
             return Delivery.RETRY

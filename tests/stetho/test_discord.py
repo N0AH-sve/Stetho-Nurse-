@@ -1,5 +1,6 @@
 """The channel of Discord, with a stand-in for the network."""
 
+import http.client
 import json
 import urllib.error
 import urllib.request
@@ -87,6 +88,9 @@ def test_a_text_that_is_too_long_is_cut() -> None:
         (TimeoutError(ADDRESS), Delivery.RETRY),
         (ConnectionResetError(ADDRESS), Delivery.RETRY),
         (ValueError(ADDRESS), Delivery.RETRY),
+        (http.client.BadStatusLine(ADDRESS), Delivery.RETRY),
+        (http.client.IncompleteRead(b"", 5), Delivery.RETRY),
+        (RuntimeError(ADDRESS), Delivery.RETRY),
     ],
 )
 def test_each_failure_has_its_outcome_and_never_writes_the_address(
