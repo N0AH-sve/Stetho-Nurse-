@@ -169,3 +169,24 @@ def test_file_is_never_modified(tmp_path: Path) -> None:
     after = path.stat()
     assert path.read_bytes() == b"good"
     assert (after.st_mtime_ns, after.st_mode) == (before.st_mtime_ns, before.st_mode)
+
+
+def open_descriptors() -> int:
+    return len(list(Path("/proc/self/fd").iterdir()))
+
+
+@pytest.mark.parametrize("kind", ["folder", "pipe", "file", "too large", "tail"])
+def test_a_reading_leaves_nothing_open(tmp_path: Path, kind: str) -> None:
+    path = tmp_path / "source"
+    if kind == "folder":
+        path.mkdir()
+    elif kind == "pipe":
+        os.mkfifo(path)
+    else:
+        path.write_bytes(b"good" if kind == "file" else b"first\n" + b"x" * 200)
+    before = open_descriptors()
+
+    for _ in range(5):
+        read_source(path, bytes, max_bytes=100, sleep=Waits(), tail=kind == "tail")
+
+    assert open_descriptors() == before

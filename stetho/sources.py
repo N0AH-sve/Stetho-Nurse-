@@ -28,15 +28,19 @@ class SourceFailure:
 def _read_bytes(path: Path, max_bytes: int, *, tail: bool) -> bytes:
     # No link: it could lead to a secret file. Not blocking: a pipe would hang the reading.
     descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    with os.fdopen(descriptor, "rb") as stream:
-        info = os.fstat(stream.fileno())
+    # Closed here: Python does not close what it cannot wrap, such as a folder.
+    try:
+        info = os.fstat(descriptor)
         if not stat.S_ISREG(info.st_mode):
             raise OSError(errno.EINVAL, "not a regular file")
-        if tail and info.st_size > max_bytes:
-            # Keep the last whole lines: the first one read is cut.
-            stream.seek(info.st_size - max_bytes - 1)
-            return stream.read(max_bytes + 1).partition(b"\n")[2]
-        content = stream.read(max_bytes + 1)
+        with os.fdopen(descriptor, "rb", closefd=False) as stream:
+            if tail and info.st_size > max_bytes:
+                # Keep the last whole lines: the first one read is cut.
+                stream.seek(info.st_size - max_bytes - 1)
+                return stream.read(max_bytes + 1).partition(b"\n")[2]
+            content = stream.read(max_bytes + 1)
+    finally:
+        os.close(descriptor)
     if len(content) > max_bytes:
         if tail:  # the file grew while it was read
             return content[:max_bytes]

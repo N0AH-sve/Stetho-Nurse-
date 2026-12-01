@@ -60,10 +60,15 @@ def _read(path: Path, limit: int) -> bytes:
     # The file may have been swapped since it was checked: no link, and no wait on a pipe.
     flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY | os.O_CLOEXEC
     try:
-        with os.fdopen(os.open(path, flags), "rb") as stream:
-            if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+        descriptor = os.open(path, flags)
+        # Closed here: Python does not close what it cannot wrap, such as a folder.
+        try:
+            if not stat.S_ISREG(os.fstat(descriptor).st_mode):
                 raise UnreadableError
-            content = stream.read(limit + 1)
+            with os.fdopen(descriptor, "rb", closefd=False) as stream:
+                content = stream.read(limit + 1)
+        finally:
+            os.close(descriptor)
     except OSError:
         raise UnreadableError from None
     if content is None or len(content) > limit:
