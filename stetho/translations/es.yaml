@@ -325,6 +325,7 @@ cron_jobs:
     check_gateway: "Comprueba que el gateway de Hermes funciona y lee sus registros."
     check_data: "Comprueba la versión de Hermes y que STETHO puede leer sus datos."
   detail:
+    incident: "Incidente señalado por Hermes"
     identifier: "Identificador"
     schedule: "Programación"
     last_run: "Última ejecución"
@@ -332,9 +333,20 @@ cron_jobs:
     failures: "Fallos seguidos"
     error: "Error"
   value:
+    incident: "{type}, desde hace {age}"
     ago: "hace {age}"
     ahead: "dentro de {age}"
     not_shown: "No se muestra: consulta los registros de Hermes"
     schedule_interval: "Cada {minutes} min"
     schedule_cron: "Cron: {expression}"
     schedule_once: "Una sola vez"
+  failure_type:
+    rate_limit: "Límite de frecuencia"
+    timeout: "Tiempo agotado"
+    auth: "Autenticación"
+    delivery: "Entrega"
+    config: "Configuración"
+    script: "Script"
+    agent: "Agente"
+    unknown: "Causa no determinada"
+    unrecognised: "Tipo que STETHO no conoce"

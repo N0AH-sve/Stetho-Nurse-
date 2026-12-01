@@ -8,6 +8,7 @@ from stetho.anomalies import Anomaly
 from stetho.config import Config
 from stetho.durations import duration_text
 from stetho.i18n import Translator
+from stetho.modules.cron_jobs.incidents import Incident
 from stetho.modules.cron_jobs.reader import (
     JOBS_FILE,
     MODULE,
@@ -154,7 +155,10 @@ class CronJobsSensor:
             status=verdict.status,
             summary=self._summary(job, verdict, now),
             advice=advice,
-            details=self._details(job, now),
+            details=(
+                *self._details(job, now),
+                *self._incident_details(reading.incidents.get(job.id), now),
+            ),
             actions=actions,
             target=job.id if actions else None,
             assessed=verdict.assessed,
@@ -196,6 +200,18 @@ class CronJobsSensor:
         return tuple(
             Detail(label=text(f"cron_jobs.detail.{name}"), value=value) for name, value in values
         )
+
+    def _incident_details(self, incident: Incident | None, now: datetime) -> tuple[Detail, ...]:
+        if incident is None:
+            return ()
+        text = self._translator.text
+        kind = text(f"cron_jobs.failure_type.{incident.failure_type or 'unrecognised'}")
+        if incident.since is None:
+            value = kind
+        else:
+            age = duration_text(now - incident.since, self._translator)
+            value = text("cron_jobs.value.incident", type=kind, age=age)
+        return (Detail(label=text("cron_jobs.detail.incident"), value=value),)
 
     def _result(
         self,

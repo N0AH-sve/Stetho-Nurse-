@@ -6,11 +6,13 @@ none of them is ever kept.
 
 import json
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from stetho.anomalies import HIDDEN, Anomaly, AnomalyCode, received_value
+from stetho.modules.cron_jobs.incidents import DATABASE, Incident, Known, read_incidents
 from stetho.modules.gateway.reader import Adapter as GatewayAdapter
 from stetho.modules.gateway.reader import GatewayState, home_prefix, read_state_file
 from stetho.modules.scheduler.reader import read_heartbeat
@@ -33,6 +35,8 @@ _OLDEST_DATE = datetime(2020, 1, 1, tzinfo=UTC)
 class Adapter:
     states: tuple[str, ...]
     last_statuses: tuple[str, ...]
+    open_incident_states: tuple[str, ...]
+    failure_types: tuple[str, ...]
 
 
 def load_adapter(path: Path = _ADAPTER_FILE) -> Adapter:
@@ -266,6 +270,7 @@ class JobsReading:
     heartbeat: datetime | None  # of the scheduler: without it, a late job is its consequence
     jobs: tuple[Job, ...]
     complete: bool  # False: the file, or some of its jobs, could not be used
+    incidents: Mapping[str, Incident]  # by job identifier: only shown
     anomalies: tuple[Anomaly, ...]  # those of this module
 
 
@@ -286,6 +291,13 @@ def read_jobs(
         parser = _Parser(source, adapters.cron_jobs, now)
         jobs = parser.jobs(result)
         complete, anomalies = parser.complete, tuple(parser.anomalies.values())
+    incidents = read_incidents(
+        data_dir,
+        home_prefix(profile) + DATABASE,
+        known=Known(adapters.cron_jobs.open_incident_states, adapters.cron_jobs.failure_types),
+        now=now,
+        sleep=sleep,
+    )
     return JobsReading(
         profile=profile,
         gateway=state.state,
@@ -294,5 +306,6 @@ def read_jobs(
         heartbeat=read_heartbeat(data_dir, profile, now=now, sleep=sleep),
         jobs=jobs,
         complete=complete,
-        anomalies=anomalies,
+        incidents=incidents.by_job,
+        anomalies=(*anomalies, *incidents.anomalies),
     )

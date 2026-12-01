@@ -1,3 +1,6 @@
 # What cron/jobs.json of Hermes 0.21 may hold. See docs/hermes/cron.md.
 states: [scheduled, paused, completed, error]
 last_statuses: [ok, error, delivery_failed, delivery_queued, blocked_config]
+# The table `cron_incidents` of cron/executions.db: the states that are still open.
+open_incident_states: [detected, alerted]
+failure_types: [rate_limit, timeout, auth, delivery, config, script, agent, unknown]
