@@ -38,6 +38,7 @@ PLATFORMS_THRESHOLDS = ("critical_after_minutes",)
 SCHEDULER_THRESHOLDS = ("silent_after_minutes", "failing_after_minutes")
 CRON_JOBS_THRESHOLDS = ("late_after_minutes", "stuck_after_minutes", "failing_streak")
 _JOB_ID = re.compile(r"[a-z0-9]{6,32}")
+KANBAN_THRESHOLDS = ("silent_after_minutes", "failing_streak")
 
 
 class ConfigError(Exception):
@@ -133,6 +134,7 @@ class CronJobsSettings(ModuleSettings):
 @dataclass(frozen=True)
 class KanbanSettings(ModuleSettings):
     boards: Literal["all"] | tuple[str, ...]
+    overrides: Mapping[str, int]  # thresholds changed by the installation
 
 
 @dataclass(frozen=True)
@@ -417,8 +419,11 @@ def _kanban(modules: _Section) -> KanbanSettings:
     section = modules.section("kanban")
     enabled = section.boolean("enabled")
     boards = section.names("boards", "all")
+    overrides = _overrides(section, KANBAN_THRESHOLDS)
     section.close()
-    return KanbanSettings(enabled=enabled, boards="all" if boards is None else boards)
+    return KanbanSettings(
+        enabled=enabled, boards="all" if boards is None else boards, overrides=overrides
+    )
 
 
 def _sessions(modules: _Section) -> SessionsSettings:

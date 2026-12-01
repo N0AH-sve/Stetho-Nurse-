@@ -5,12 +5,17 @@ The application is called directly, with a report store and a clock controlled b
 
 import base64
 import json
+import shutil
+import sqlite3
 import sys
 import time
 from collections.abc import Sequence
+from contextlib import closing
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from functools import cache
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 import anyio
@@ -30,6 +35,7 @@ from stetho.web.report import ReportStore, stale_after_seconds, view
 
 ROOT = Path(__file__).parents[2]
 FIXTURES = ROOT / "tests" / "fixtures" / "hermes-0.21"
+_HOLDERS: list[TemporaryDirectory[str]] = []
 INVALID = sorted(f"invalid/{path.name}" for path in (FIXTURES / "invalid").iterdir())
 SCENARIOS = ["healthy", "degraded", "stopped", "startup-failed", *INVALID]
 NOW = datetime(2026, 1, 15, 12, 0, tzinfo=UTC)
@@ -39,7 +45,21 @@ MARKER = "made-up-private-text"
 PHRASE = "made-up-password-long-enough"
 
 
-def config(data_dir: Path = FIXTURES / "healthy", language: str = "en") -> Config:
+@cache
+def healthy_home() -> Path:
+    """The healthy scenario, with the Kanban database that its SQL describes."""
+    holder = TemporaryDirectory()
+    _HOLDERS.append(holder)  # removed when the tests end
+    home = Path(holder.name) / "healthy"
+    shutil.copytree(FIXTURES / "healthy", home)
+    with closing(sqlite3.connect(home / "kanban.db")) as connection:
+        for sql in (FIXTURES / "schema" / "kanban.sql", FIXTURES / "healthy" / "kanban.sql"):
+            connection.executescript(sql.read_text("utf-8"))
+    return home
+
+
+def config(data_dir: Path | None = None, language: str = "en") -> Config:
+    data_dir = data_dir or healthy_home()
     document = yaml.safe_load((ROOT / "config" / "stetho.example.yaml").read_text("utf-8"))
     document["language"] = language
     document["auth"]["password"] = PHRASE
@@ -184,7 +204,8 @@ def test_before_the_first_pass_nothing_is_healthy() -> None:
 @pytest.mark.parametrize("language", [item.value for item in Language])
 @pytest.mark.parametrize("scenario", SCENARIOS)
 def test_every_scenario_follows_the_contract(scenario: str, language: str) -> None:
-    api = Api(config(FIXTURES / scenario, language))
+    home = healthy_home() if scenario == "healthy" else FIXTURES / scenario
+    api = Api(config(home, language))
     report = run_probe(api.config)
     api.store.publish(report)
 
@@ -206,8 +227,10 @@ def test_healthy_report() -> None:
         "platforms",
         "scheduler",
         "cron_jobs",
+        "kanban",
     ]
     assert [(sensor["advice"], sensor["stale"]) for sensor in status["sensors"]] == [
+        (None, False),
         (None, False),
         (None, False),
         (None, False),

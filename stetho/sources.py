@@ -25,6 +25,18 @@ class SourceFailure:
     reason: UnreadableReason | None = None  # for source_unreadable
 
 
+def check_folders(data_dir: Path, name: str) -> None:
+    """Every folder that leads to `name`, below the data folder, is a real one: no link.
+
+    Raises `FileNotFoundError` when one is really absent, and another `OSError` otherwise.
+    """
+    path = data_dir
+    for part in Path(name).parts[:-1]:
+        path = path / part
+        if not stat.S_ISDIR(path.lstat().st_mode):
+            raise OSError(errno.ENOTDIR if not path.is_symlink() else errno.ELOOP, "not a folder")
+
+
 def _read_bytes(path: Path, max_bytes: int, *, tail: bool) -> bytes:
     # No link: it could lead to a secret file. Not blocking: a pipe would hang the reading.
     descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)

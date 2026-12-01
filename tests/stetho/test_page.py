@@ -4,7 +4,17 @@ import re
 from pathlib import Path
 
 import pytest
-from test_api import FIXTURES, NOW, Api, FakeSensor, config, full_report, result, run_probe
+from test_api import (
+    FIXTURES,
+    NOW,
+    Api,
+    FakeSensor,
+    config,
+    full_report,
+    healthy_home,
+    result,
+    run_probe,
+)
 
 from stetho.anomalies import Anomaly, AnomalyCode
 from stetho.config import Language
@@ -61,7 +71,7 @@ def test_before_the_first_pass_nothing_looks_healthy(
     ],
 )
 def test_banner_takes_the_overall_status(scenario: str, status: str) -> None:
-    api = Api(config(FIXTURES / scenario))
+    api = Api(config(healthy_home() if scenario == "healthy" else FIXTURES / scenario))
     api.store.publish(run_probe(api.config))
 
     assert f'class="banner status-{status}"' in page_of(api)

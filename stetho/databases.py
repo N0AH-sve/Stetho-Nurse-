@@ -24,6 +24,7 @@ class Query:
     table: str
     sql: str  # constant, written by STETHO
     max_rows: int
+    values: tuple[int | str, ...] = ()  # for the `?` of the query
 
 
 @dataclass(frozen=True)
@@ -36,7 +37,7 @@ class Table:
 
 @dataclass(frozen=True)
 class MissingColumn:
-    """The table has not the columns that were asked: another format."""
+    """The tables have not the columns that were asked: another format."""
 
 
 class _UnusableError(OSError):
@@ -102,10 +103,11 @@ def _query(path: Path, query: Query) -> Table | MissingColumn:
             result = Table(present=False)
         else:
             try:
-                rows = connection.execute(query.sql).fetchmany(query.max_rows)
+                rows = connection.execute(query.sql, query.values).fetchmany(query.max_rows)
                 result = Table(True, tuple(rows))
             except sqlite3.OperationalError as error:
-                if not str(error).startswith("no such column"):
+                # A second table of the query may be missing too.
+                if not str(error).startswith(("no such column", "no such table")):
                     raise
                 result = MissingColumn()
     # A writer that came during the read may have made it wrong.

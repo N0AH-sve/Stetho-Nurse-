@@ -37,7 +37,8 @@ web server is given all its settings, so that it reads no environment variable.
 
 - **Required.** Every setting of the example must be present. Only `language` (`en`) and the
   [gateway thresholds](gateway.md#thresholds), the [platforms threshold](platforms.md#rules), the
-  [scheduler thresholds](scheduler.md#rules), and the [cron jobs thresholds](cron-jobs.md#rules)
+  [scheduler thresholds](scheduler.md#rules), the [Kanban thresholds](kanban.md#rules), and the
+  [cron jobs thresholds](cron-jobs.md#rules)
   and [job names](cron-jobs.md#names) may be left out. No other value is assumed.
 - **Empty secrets.** `auth.password` and `alerts.discord.webhook_url` must be present but may be
   empty. An empty password means that the reverse proxy handles authentication.
@@ -133,7 +134,8 @@ as `5 min`, in `stetho/durations.py`. Dates are written as `2026-01-15 12:30`.
   that a typing mistake cannot go unnoticed.
 - **Overrides** come with each module. Until a module supports them, `overrides` is refused.
   So far, [`gateway`](gateway.md#thresholds), [`platforms`](platforms.md#rules),
-  [`scheduler`](scheduler.md#rules) and [`cron_jobs`](cron-jobs.md#rules) do.
+  [`scheduler`](scheduler.md#rules), [`cron_jobs`](cron-jobs.md#rules) and
+  [`kanban`](kanban.md#rules) do.
 - **Rate limits** are configurable for each action.
 - **Language** of the page and the alerts is chosen at installation: French, English or
   Spanish. English is the default. No

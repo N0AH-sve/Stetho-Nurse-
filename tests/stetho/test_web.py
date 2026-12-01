@@ -503,6 +503,7 @@ def test_probe_runs_while_the_server_does() -> None:
         "platforms",
         "scheduler",
         "cron_jobs",
+        "kanban",
     ]
     assert not store.failed
 
