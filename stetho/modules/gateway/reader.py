@@ -324,14 +324,14 @@ class StateFile:
     anomalies: tuple[Anomaly, ...]  # those of the gateway module
 
 
-def _home_prefix(profile: str) -> str:
+def home_prefix(profile: str) -> str:
     return "" if profile == ROOT_PROFILE else f"{_PROFILES_DIR}/{profile}/"
 
 
 def read_state_file(
     data_dir: Path, profile: str, *, adapter: Adapter, now: datetime, sleep: Sleep
 ) -> StateFile:
-    prefix = _home_prefix(profile)
+    prefix = home_prefix(profile)
     source = prefix + STATE_FILE
     result = read_source(
         data_dir / prefix / STATE_FILE, _parse_object, max_bytes=_MAX_STATE_BYTES, sleep=sleep
@@ -348,16 +348,33 @@ def read_gateway(
 ) -> GatewayReading:
     """Read the files of one profile. `now` must have a time zone."""
     read = read_state_file(data_dir, profile, adapter=adapter, now=now, sleep=sleep)
-    prefix = _home_prefix(profile)
+    prefix = home_prefix(profile)
     unclean_stop, log_anomalies = _read_unclean_stop(
         data_dir / prefix, prefix + EXIT_LOG, now, sleep
     )
     return GatewayReading(profile, read.state, unclean_stop, (*read.anomalies, *log_anomalies))
 
 
-def _has_state_file(home: Path) -> bool:
+_DOWN_STATES = frozenset({"stopped", "startup_failed"})
+
+
+def runs_now(gateway: GatewayState | None, now: datetime, late_after: timedelta) -> bool:
+    """Whether the gateway runs now: otherwise its files, and those it writes, may say anything."""
+    if gateway is None or gateway.state in _DOWN_STATES:
+        return False
+    if gateway.state == "degraded" and gateway.exit_reason is not None:
+        return False  # a watchdog stopped it
+    heartbeat = gateway.heartbeat
+    return (
+        heartbeat is not None
+        and not heartbeat.written_by_command
+        and now - heartbeat.at <= late_after
+    )
+
+
+def _has_file(home: Path, name: str) -> bool:
     try:
-        (home / STATE_FILE).lstat()
+        (home / name).lstat()
     except (FileNotFoundError, NotADirectoryError):
         return False
     except OSError:
@@ -365,8 +382,8 @@ def _has_state_file(home: Path) -> bool:
     return True
 
 
-def _discover_profiles(data_dir: Path, module: str) -> tuple[list[str], list[Anomaly]]:
-    """Named profiles that have a gateway state file."""
+def _discover_profiles(data_dir: Path, module: str, marker: str) -> tuple[list[str], list[Anomaly]]:
+    """Named profiles that have the file which says they are used."""
     try:
         folders = sorted(path for path in (data_dir / _PROFILES_DIR).iterdir() if path.is_dir())
     except (FileNotFoundError, NotADirectoryError):
@@ -384,7 +401,7 @@ def _discover_profiles(data_dir: Path, module: str) -> tuple[list[str], list[Ano
     names: list[str] = []
     anomalies: list[Anomaly] = []
     for folder in folders:
-        if folder.name == ROOT_PROFILE or not _has_state_file(folder):
+        if folder.name == ROOT_PROFILE or not _has_file(folder, marker):
             continue
         if PROFILE_NAME.fullmatch(folder.name):
             names.append(folder.name)
@@ -403,10 +420,11 @@ def _discover_profiles(data_dir: Path, module: str) -> tuple[list[str], list[Ano
 class ProfileReader[R]:
     """Reads one thing for every expected profile, and remembers the profiles seen.
 
-    With `profiles: auto`, the main profile is always expected, and another one if it has a
-    state file. A listed profile is always expected, unless the main gateway serves it and it
-    has no state file of its own. With `auto`, a profile seen once stays expected until STETHO
-    restarts, unless the main gateway now serves it: its file must not disappear unnoticed.
+    With `profiles: auto`, the main profile is always expected, and another one if it has the
+    marker file, the gateway state file unless a module names another. A listed profile is
+    always expected, unless the main gateway serves it and it has no marker of its own.
+    With `auto`, a profile seen once stays expected until STETHO restarts, unless the main
+    gateway now serves it: its file must not disappear unnoticed.
     """
 
     def __init__(
@@ -414,10 +432,12 @@ class ProfileReader[R]:
         hermes: HermesSettings,
         module: str,
         served_by: Callable[[R], tuple[str, ...]],
+        marker: str = STATE_FILE,
     ) -> None:
         self._hermes = hermes
         self._module = module
         self._served_by = served_by  # the profiles that a reading says it serves
+        self._marker = marker
         self._seen: set[str] = set()
 
     def read(self, read: Callable[[str], R]) -> tuple[list[tuple[str, R]], tuple[Anomaly, ...]]:
@@ -427,7 +447,7 @@ class ProfileReader[R]:
         served = self._served_by(root)
         anomalies: list[Anomaly] = []
         if self._hermes.profiles == "auto":
-            discovered, anomalies = _discover_profiles(data_dir, self._module)
+            discovered, anomalies = _discover_profiles(data_dir, self._module, self._marker)
             gone = self._seen - set(discovered) - set(served) - {ROOT_PROFILE}
             expected = [ROOT_PROFILE, *discovered, *sorted(gone)]
             self._seen = set(expected)
@@ -437,7 +457,7 @@ class ProfileReader[R]:
                 for name in self._hermes.profiles
                 if name == ROOT_PROFILE
                 or name not in served
-                or _has_state_file(data_dir / _PROFILES_DIR / name)
+                or _has_file(data_dir / _PROFILES_DIR / name, self._marker)
             ]
         readings = [(name, root if name == ROOT_PROFILE else read(name)) for name in expected]
         return readings, tuple(anomalies)

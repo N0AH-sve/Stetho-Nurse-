@@ -258,3 +258,29 @@ platforms:
     error: "Error"
   value:
     not_shown: "Not shown: see the Hermes logs"
+scheduler:
+  title: "Scheduler"
+  group: "Scheduled tasks"
+  summary:
+    running: "Running"
+    silent: "Silent for {age}: scheduled tasks are no longer started"
+    failing: "It runs, but no pass has succeeded for {age}"
+    success_unknown: "It runs, but whether its passes succeed cannot be checked"
+    partly_assessed: "Some schedulers are not assessed, and something in the data of the others is unexpected"
+    unusable: "The scheduler cannot be checked"
+    not_assessed: "Not assessed: the gateway is not running normally"
+    gateway_down: "The scheduler cannot be checked: the gateway is not running normally"
+    all_running: "All schedulers are running ({count})"
+    of_profile: "{name}: {summary}"
+  advice:
+    silent: "Read the Hermes logs. Restarting the gateway may start the scheduler again, but does not repair a rights, disk or file problem."
+    check_logs: "Read the Hermes logs to find why the passes of the scheduler fail."
+    check_data: "Check the version of Hermes and that STETHO can read its data."
+    check_gateway: "Check that the Hermes gateway runs, and read its logs."
+  detail:
+    last_loop: "Last loop"
+    last_success: "Last successful pass"
+    last_error: "Last failed pass"
+  value:
+    ago: "{age} ago"
+    error_value: "{age} ago: the error is in the Hermes logs"

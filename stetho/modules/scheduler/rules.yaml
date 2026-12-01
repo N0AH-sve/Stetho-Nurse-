@@ -1,0 +1,10 @@
+# Diagnosis rules of the cron scheduler. A threshold can be changed in stetho.yaml, under
+# modules.scheduler.overrides.
+
+thresholds:
+  silent_after_minutes: 3   # without a loop, the scheduler is silent
+  failing_after_minutes: 10 # without a successful pass, every pass fails
+
+# The repair offered while the scheduler is silent only: a restart does not repair what makes
+# each pass fail, such as rights, a disk or a file.
+repair: RESTART_GATEWAY

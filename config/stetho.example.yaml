@@ -51,7 +51,11 @@ modules:
     enabled: true
     # overrides:
     #   critical_after_minutes: 5
-  scheduler: { enabled: true }
+  scheduler:
+    enabled: true
+    # overrides:
+    #   silent_after_minutes: 3
+    #   failing_after_minutes: 10
   cron_jobs: { enabled: true }
   kanban: { enabled: true, boards: all }
   sessions: { enabled: true, refresh_minutes: 5, mask_identities: false }

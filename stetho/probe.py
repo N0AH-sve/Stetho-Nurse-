@@ -19,6 +19,7 @@ from stetho.errors import summarise_error
 from stetho.i18n import Translator
 from stetho.modules.gateway.sensor import GatewaySensor
 from stetho.modules.platforms.sensor import PlatformsSensor
+from stetho.modules.scheduler.sensor import SchedulerSensor
 from stetho.results import Detail, SensorOutcome, SensorResult, Status, overall_status
 from stetho.sources import Sleep
 
@@ -247,4 +248,6 @@ def build_sensors(config: Config, translator: Translator) -> tuple[Sensor, ...]:
         sensors.append(GatewaySensor(config, translator))
     if config.modules.platforms.enabled:
         sensors.append(PlatformsSensor(config, translator))
+    if config.modules.scheduler.enabled:
+        sensors.append(SchedulerSensor(config, translator))
     return tuple(sensors)

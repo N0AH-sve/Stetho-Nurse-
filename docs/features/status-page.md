@@ -1,6 +1,6 @@
 # Status page
 
-> Status: implemented for the `gateway` and `platforms` modules, with the
+> Status: implemented for the `gateway`, `platforms` and `scheduler` modules, with the
 > [buttons of their actions](#actions) and the [log of the actions](#log-of-the-actions). The
 > Sessions and Known weaknesses tabs come with their steps. The script was **never tried behind a real proxy.**
 

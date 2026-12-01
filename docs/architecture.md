@@ -1,7 +1,7 @@
 # Architecture
 
 > Target architecture. Only these parts of STETHO are implemented: the core, the `gateway` and
-> `platforms` modules, and a protected web server with the status page and the API, through which
+> `platforms` and `scheduler` modules, and a protected web server with the status page and the API, through which
 > STETHO can ask for an action. NURSE can run manual actions, off by default.
 
 ## Goal

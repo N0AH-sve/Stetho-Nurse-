@@ -35,6 +35,7 @@ GATEWAY_THRESHOLDS = (
     "missing_critical_after_minutes",
 )
 PLATFORMS_THRESHOLDS = ("critical_after_minutes",)
+SCHEDULER_THRESHOLDS = ("silent_after_minutes", "failing_after_minutes")
 
 
 class ConfigError(Exception):
@@ -117,6 +118,11 @@ class PlatformsSettings(ModuleSettings):
 
 
 @dataclass(frozen=True)
+class SchedulerSettings(ModuleSettings):
+    overrides: Mapping[str, int]  # thresholds changed by the installation
+
+
+@dataclass(frozen=True)
 class KanbanSettings(ModuleSettings):
     boards: Literal["all"] | tuple[str, ...]
 
@@ -131,7 +137,7 @@ class SessionsSettings(ModuleSettings):
 class ModulesSettings:
     gateway: GatewaySettings
     platforms: PlatformsSettings
-    scheduler: ModuleSettings
+    scheduler: SchedulerSettings
     cron_jobs: ModuleSettings
     kanban: KanbanSettings
     sessions: SessionsSettings
@@ -373,6 +379,14 @@ def _platforms(modules: _Section) -> PlatformsSettings:
     return PlatformsSettings(enabled=enabled, overrides=overrides)
 
 
+def _scheduler(modules: _Section) -> SchedulerSettings:
+    section = modules.section("scheduler")
+    enabled = section.boolean("enabled")
+    overrides = _overrides(section, SCHEDULER_THRESHOLDS)
+    section.close()
+    return SchedulerSettings(enabled=enabled, overrides=overrides)
+
+
 def _kanban(modules: _Section) -> KanbanSettings:
     section = modules.section("kanban")
     enabled = section.boolean("enabled")
@@ -445,7 +459,7 @@ def parse_config(document: object) -> Config:
     modules = ModulesSettings(
         gateway=_gateway(section),
         platforms=_platforms(section),
-        scheduler=_module(section, "scheduler"),
+        scheduler=_scheduler(section),
         cron_jobs=_module(section, "cron_jobs"),
         kanban=_kanban(section),
         sessions=_sessions(section),

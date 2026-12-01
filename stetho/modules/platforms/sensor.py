@@ -9,8 +9,8 @@ from stetho.durations import duration_text
 from stetho.i18n import Translator
 from stetho.modules.gateway.reader import (
     ROOT_PROFILE,
-    GatewayState,
     ProfileReader,
+    runs_now,
 )
 from stetho.modules.gateway.reader import load_adapter as load_gateway_adapter
 from stetho.modules.gateway.rules import load_rules as load_gateway_rules
@@ -25,8 +25,6 @@ from stetho.modules.platforms.reader import (
 from stetho.modules.platforms.rules import evaluate, is_waiting, load_rules
 from stetho.results import Detail, Item, SensorOutcome, SensorResult, Status, worst_status
 from stetho.sources import Sleep
-
-_DOWN_STATES = frozenset({"stopped", "startup_failed"})
 
 
 @dataclass(frozen=True)
@@ -83,7 +81,7 @@ class PlatformsSensor:
         cards: list[_Card] = []
         anomalies: list[Anomaly] = list(global_anomalies)
         for reading in readings:
-            if self._alive(reading.gateway, now):
+            if runs_now(reading.gateway, now, self._late_after):
                 cards.append(self._card(reading, now, several))
                 if reading.complete:
                     self._forget_removed(reading)
@@ -98,19 +96,6 @@ class PlatformsSensor:
                     cards.append(self._not_assessed(reading, several))
         return SensorOutcome(
             self._result(cards, global_anomalies, tuple(anomalies), now), tuple(anomalies)
-        )
-
-    def _alive(self, gateway: GatewayState | None, now: datetime) -> bool:
-        """Whether the gateway runs now: otherwise its file may say anything."""
-        if gateway is None or gateway.state in _DOWN_STATES:
-            return False
-        if gateway.state == "degraded" and gateway.exit_reason is not None:
-            return False  # a watchdog stopped it
-        heartbeat = gateway.heartbeat
-        return (
-            heartbeat is not None
-            and not heartbeat.written_by_command
-            and now - heartbeat.at <= self._late_after
         )
 
     def _label(self, reading: PlatformsReading, entry: PlatformEntry, several: bool) -> str:
