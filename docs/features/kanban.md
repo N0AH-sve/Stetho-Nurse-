@@ -33,6 +33,9 @@ the card is at least `unknown`.
 - With `all`, the default board is always expected, and another one if its folder holds a
   `kanban.db`. Once seen, it stays expected until STETHO restarts. **Limit:** after a restart of
   STETHO, a database that disappeared is not noticed.
+- **A board that may be missed makes the card at least `unknown`:** a list of boards that cannot
+  be read, a board folder that is refused or is a link, or a board with a strange name. No link
+  below the data folder is followed, to `kanban/current` either: it then gives no button.
 
 ## When the tasks are assessed
 

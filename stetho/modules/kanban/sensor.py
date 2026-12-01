@@ -85,7 +85,7 @@ class KanbanSensor:
 
     def _assess(self, now: datetime, sleep: Sleep) -> SensorOutcome:
         data_dir = self._config.hermes.data_dir
-        names, global_anomalies = self._boards()
+        names, unlisted = self._boards()
         wanted = Wanted(self._adapter, self._rules.failing_streak)
         boards = tuple(
             read_board(data_dir, name, wanted=wanted, now=now, sleep=sleep) for name in names
@@ -97,13 +97,19 @@ class KanbanSensor:
             if (verdict := evaluate(task, self._rules, now)) is not None
         )
         actionable = False
+        # What hides no task: it only takes buttons away.
+        unknown_active: tuple[Anomaly, ...] = ()
         if any(j.verdict.repair and j.board.name == DEFAULT_BOARD for j in judged):
-            actionable, active_anomalies = default_is_active(data_dir, sleep=sleep)
-            global_anomalies = (*global_anomalies, *active_anomalies)
+            actionable, unknown_active = default_is_active(data_dir, sleep=sleep)
         several = len(boards) > 1
         items = tuple(self._item(j, now, several, actionable) for j in judged)
-        anomalies = (*global_anomalies, *(a for board in boards for a in board.anomalies))
-        return SensorOutcome(self._result(boards, items, anomalies, now), anomalies)
+        anomalies = (
+            *unlisted,
+            *unknown_active,
+            *(a for board in boards for a in board.anomalies),
+        )
+        result = self._result(boards, items, anomalies, now, all_listed=not unlisted)
+        return SensorOutcome(result, anomalies)
 
     def _item(self, judged: _Judged, now: datetime, several: bool, actionable: bool) -> Item:
         text = self._translator.text
@@ -187,13 +193,15 @@ class KanbanSensor:
         items: tuple[Item, ...],
         anomalies: tuple[Anomaly, ...],
         now: datetime,
+        *,
+        all_listed: bool,
     ) -> SensorResult:
         text = self._translator.text
         counts: Counter[str] = Counter()
         for board in boards:
             counts.update(dict(board.counts))
         total = counts.total()
-        unchecked = not all(board.complete for board in boards)
+        unchecked = not all_listed or not all(board.complete for board in boards)
         statuses = [item.status for item in items]
         if unchecked:
             statuses.append(Status.UNKNOWN)

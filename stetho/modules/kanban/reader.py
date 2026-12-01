@@ -3,7 +3,7 @@
 The title, body and result of a task, and every error text, are never selected.
 """
 
-import os
+import errno
 import re
 import stat
 from dataclasses import dataclass
@@ -13,7 +13,13 @@ from pathlib import Path
 from stetho.anomalies import Anomaly, AnomalyCode, UnreadableReason, received_value
 from stetho.databases import MissingColumn, Query, Table, read_table
 from stetho.patterns import PROFILE_NAME
-from stetho.sources import InvalidContentError, Sleep, SourceFailure, read_source
+from stetho.sources import (
+    InvalidContentError,
+    Sleep,
+    SourceFailure,
+    check_folders,
+    read_source,
+)
 from stetho.yamlfile import load_yaml
 
 MODULE = "kanban"
@@ -240,35 +246,67 @@ def read_board(data_dir: Path, board: str, *, wanted: Wanted, now: datetime, sle
     )
 
 
-def discover_boards(data_dir: Path) -> tuple[tuple[str, ...], tuple[Anomaly, ...]]:
-    """The other boards that have a database: a board folder may hold none yet."""
+def _unlisted(error: OSError) -> Anomaly:
+    reason = (
+        UnreadableReason.PERMISSION_DENIED
+        if isinstance(error, PermissionError)
+        else UnreadableReason.OTHER
+    )
+    return Anomaly(
+        code=AnomalyCode.SOURCE_UNREADABLE, module=MODULE, source=_BOARDS_DIR, reason=reason
+    )
+
+
+def _has_database(folder: Path) -> bool:
+    """Whether a board folder holds a database. Raises `OSError` when that cannot be told."""
+    mode = folder.lstat().st_mode
+    # A link is not followed: what it leads to cannot be told.
+    if stat.S_ISLNK(mode):
+        raise OSError(errno.ELOOP, "linked board folder")
+    if not stat.S_ISDIR(mode):
+        return False
     try:
+        (folder / "kanban.db").lstat()
+    except FileNotFoundError:
+        return False
+    return True
+
+
+def discover_boards(data_dir: Path) -> tuple[tuple[str, ...], tuple[Anomaly, ...]]:
+    """The other boards that have a database: a board folder may hold none yet.
+
+    Each anomaly means that some board may be missing from the list.
+    """
+    try:
+        check_folders(data_dir, f"{_BOARDS_DIR}/<board>")
         folders = sorted((data_dir / _BOARDS_DIR).iterdir())
-        names = []
-        for folder in folders:
-            if not stat.S_ISDIR(folder.lstat().st_mode) or folder.name == DEFAULT_BOARD:
-                continue
-            if os.path.lexists(folder / "kanban.db"):
-                names.append(folder.name)
-    except (FileNotFoundError, NotADirectoryError):
+    except FileNotFoundError:
         return (), ()
     except OSError as error:
-        reason = (
-            UnreadableReason.PERMISSION_DENIED
-            if isinstance(error, PermissionError)
-            else UnreadableReason.OTHER
-        )
-        failure = Anomaly(
-            code=AnomalyCode.SOURCE_UNREADABLE, module=MODULE, source=_BOARDS_DIR, reason=reason
-        )
-        return (), (failure,)
-    usable = tuple(name for name in names if PROFILE_NAME.fullmatch(name))
-    if len(usable) == len(names):
-        return usable, ()
-    strange = Anomaly(
-        code=AnomalyCode.SCHEMA_CHANGED, module=MODULE, source=_BOARDS_DIR, field="<board>"
-    )
-    return usable, (strange,)
+        return (), (_unlisted(error),)
+    names: list[str] = []
+    anomalies: dict[tuple[str | None, ...], Anomaly] = {}
+    for folder in folders:
+        if folder.name == DEFAULT_BOARD:
+            continue
+        try:
+            if not _has_database(folder):
+                continue
+        except OSError as error:
+            failure = _unlisted(error)
+            anomalies[failure.key] = failure
+            continue
+        if PROFILE_NAME.fullmatch(folder.name):
+            names.append(folder.name)
+        else:
+            strange = Anomaly(
+                code=AnomalyCode.SCHEMA_CHANGED,
+                module=MODULE,
+                source=_BOARDS_DIR,
+                field="<board>",
+            )
+            anomalies[strange.key] = strange
+    return tuple(names), tuple(anomalies.values())
 
 
 def _board_name(content: bytes) -> str:
@@ -280,6 +318,18 @@ def _board_name(content: bytes) -> str:
 
 def default_is_active(data_dir: Path, *, sleep: Sleep) -> tuple[bool, tuple[Anomaly, ...]]:
     """A command without a board acts on the active one: NURSE only handles the default one."""
+    try:
+        check_folders(data_dir, _ACTIVE_BOARD)
+    except FileNotFoundError:
+        return True, ()
+    except OSError:
+        failure = Anomaly(
+            code=AnomalyCode.SOURCE_UNREADABLE,
+            module=MODULE,
+            source=_ACTIVE_BOARD,
+            reason=UnreadableReason.OTHER,
+        )
+        return False, (failure,)
     result = read_source(
         data_dir / _ACTIVE_BOARD, _board_name, max_bytes=_MAX_BOARD_BYTES, sleep=sleep
     )

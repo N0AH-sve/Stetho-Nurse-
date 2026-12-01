@@ -443,3 +443,86 @@ def test_every_value_of_the_adapter_has_its_words() -> None:
         ):
             for value in values:
                 assert translator.text(f"kanban.{group}.{value}")
+
+
+# --- Boards that may hold tasks and cannot be listed -------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "what",
+    [
+        "boards refused",
+        "board refused",
+        "linked board",
+        "linked boards",
+        "linked kanban",
+        "strange name",
+        "boards is a file",
+    ],
+)
+def test_a_board_that_may_be_missed_is_never_healthy(tmp_path: Path, what: str) -> None:
+    home, elsewhere = tmp_path / "home", tmp_path / "elsewhere"
+    boards = home / "kanban" / "boards"
+    gateway(home)
+    board(home / "kanban.db", {"status": "todo"})
+    board(elsewhere / "boards" / "second" / "kanban.db", silent())
+    refused: Path | None = None
+    if what in ("boards refused", "board refused"):
+        board(boards / "second" / "kanban.db", silent())
+        refused = boards if what == "boards refused" else boards / "second"
+    elif what == "linked board":
+        boards.mkdir(parents=True)
+        (boards / "second").symlink_to(elsewhere / "boards" / "second")
+    elif what == "linked boards":
+        boards.parent.mkdir()
+        boards.symlink_to(elsewhere / "boards")
+    elif what == "linked kanban":
+        (home / "kanban").symlink_to(elsewhere)
+    elif what == "strange name":
+        board(boards / "a.b" / "kanban.db", silent())
+    else:
+        boards.parent.mkdir()
+        boards.write_text("x")
+
+    if refused is not None:
+        refused.chmod(0)
+    try:
+        found = run(home)
+    finally:
+        if refused is not None:
+            refused.chmod(0o755)
+
+    assert (found.result.status, found.result.assessed) == (Status.UNKNOWN, True)
+    assert found.result.items == ()
+    assert found.anomalies
+
+
+def test_an_empty_board_beside_a_missed_one_is_not_said_empty(tmp_path: Path) -> None:
+    gateway(tmp_path)
+    board(tmp_path / "kanban.db")
+    board(tmp_path / "kanban" / "boards" / "a.b" / "kanban.db")
+
+    assert run(tmp_path).result.status is Status.UNKNOWN
+
+
+def test_a_missed_board_hides_no_problem_of_the_others(tmp_path: Path) -> None:
+    board(tmp_path / "kanban" / "boards" / "a.b" / "kanban.db")
+
+    result = outcome(tmp_path, silent()).result
+
+    assert (result.status, len(result.items)) == (Status.CRITICAL, 1)
+
+
+@pytest.mark.parametrize("target", ["real", "broken"])
+def test_no_button_when_the_active_board_is_behind_a_link(tmp_path: Path, target: str) -> None:
+    home, elsewhere = tmp_path / "home", tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "current").write_text("default")
+    gateway(home)
+    board(home / "kanban.db", silent())
+    (home / "kanban").symlink_to(elsewhere if target == "real" else tmp_path / "nowhere")
+
+    found = run(home)
+
+    assert [item.actions for item in found.result.items] == [()]
+    assert "kanban/current" in [item.source for item in found.anomalies]
