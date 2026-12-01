@@ -17,7 +17,7 @@ from stetho.i18n import Translator
 from stetho.patterns import SENSOR_ID
 from stetho.web.actions import ActionRoutes
 from stetho.web.guard import HEALTH_PATH, PRESCRIPTIONS_PATH, error_response
-from stetho.web.page import build_page
+from stetho.web.page import FromNurse, build_page
 from stetho.web.report import (
     ReportStore,
     View,
@@ -35,7 +35,7 @@ STATIC_DIR = Path(__file__).parent / "static"
 # The only files served, read once at startup.
 _STATIC_TYPES = {"page.css": "text/css", "page.js": "text/javascript"}
 
-# What the script may say about a request, and why NURSE may refuse one.
+# What the script may say about a request.
 _OUTCOMES = (
     "sending",
     "queued",
@@ -50,25 +50,6 @@ _OUTCOMES = (
     "unreadable",
     "withdrawn",
     "not_sent",
-)
-_REFUSAL_REASONS = (
-    "invalid_request",
-    "expired",
-    "duplicate",
-    "unknown_action",
-    "auto_disabled",
-    "busy",
-    "invalid_target",
-    "state_unreadable",
-    "target_not_found",
-    "not_relevant",
-    "too_soon",
-    "rate_limited",
-    "execution_disabled",
-    "docker_unreachable",
-    "docker_failed",
-    "proxy_denied",
-    "other",
 )
 
 type Handler = Callable[[Request], Awaitable[Response]]
@@ -131,16 +112,24 @@ def build_routes(config: Config, translator: Translator, store: ReportStore) -> 
 
         return checked
 
+    def from_nurse(now: datetime) -> FromNurse:
+        results = config.paths.results_dir
+        try:
+            log = exchange.read_log(results)
+        except (exchange.UnreadableError, OSError):
+            log = None
+        return FromNurse(exchange.read_catalogue(results, now), log)
+
     async def page(_request: Request) -> Response:
         now = _now()
-        catalogue = await run_in_threadpool(exchange.read_catalogue, config.paths.results_dir, now)
+        nurse = await run_in_threadpool(from_nurse, now)
         return HTMLResponse(
             status_page.render(
                 language=config.language.value,
                 t=translator.text,
                 outcomes=_OUTCOMES,
-                reasons=_REFUSAL_REASONS,
-                page=build_page(current(), now, translator, config.timezone, catalogue),
+                reasons=exchange.REFUSAL_REASONS,
+                page=build_page(current(), now, translator, config.timezone, nurse),
             )
         )
 

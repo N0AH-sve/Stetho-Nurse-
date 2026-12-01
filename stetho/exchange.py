@@ -37,6 +37,26 @@ _ANOMALIES = frozenset(item.value for item in AnomalyCode)
 # Half of a Unicode pair: JSON can hold one, an answer cannot be encoded with it.
 _SURROGATE = re.compile(r"[\ud800-\udfff]")
 STATUSES = ("queued", "done", "refused", "failed", "timeout", "unexpected", "unverified")
+# Why NURSE may refuse a request, as the page can say it; `other` is for any other code.
+REFUSAL_REASONS = (
+    "invalid_request",
+    "expired",
+    "duplicate",
+    "unknown_action",
+    "auto_disabled",
+    "busy",
+    "invalid_target",
+    "state_unreadable",
+    "target_not_found",
+    "not_relevant",
+    "too_soon",
+    "rate_limited",
+    "execution_disabled",
+    "docker_unreachable",
+    "docker_failed",
+    "proxy_denied",
+    "other",
+)
 _RESULT_FIELDS = frozenset(
     {
         "rx_id",
@@ -74,10 +94,14 @@ def _read_json(path: Path, max_bytes: int) -> object:
     try:
         # No link: it could lead elsewhere. Not blocking: a pipe would hang the reading.
         descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-        with os.fdopen(descriptor, "rb") as stream:
-            if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+        # Checked before wrapping it: Python does not close what it cannot wrap, such as a folder.
+        try:
+            if not stat.S_ISREG(os.fstat(descriptor).st_mode):
                 raise UnreadableError
-            content = stream.read(max_bytes + 1)
+            with os.fdopen(descriptor, "rb", closefd=False) as stream:
+                content = stream.read(max_bytes + 1)
+        finally:
+            os.close(descriptor)
     except FileNotFoundError:
         raise
     except OSError:

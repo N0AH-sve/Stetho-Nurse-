@@ -1,8 +1,8 @@
 # Status page
 
 > Status: implemented for the `gateway` and `platforms` modules, with the
-> [buttons of their actions](#actions). The action log and the Sessions and Known weaknesses tabs
-> come with their steps. The script was **never tried behind a real proxy.**
+> [buttons of their actions](#actions) and the [log of the actions](#log-of-the-actions). The
+> Sessions and Known weaknesses tabs come with their steps. The script was **never tried behind a real proxy.**
 
 ## Purpose
 
@@ -18,6 +18,7 @@ The page is at the root address of STETHO.
 | Problems | One line per problem, from the most to the least severe: status, source, problem, what to do. Shown only when there is a problem |
 | Cards | One per sensor: status, title, group, sentence, what to do, and details that fold, with one block per item |
 | Anomalies | "Anomalies (n)", folded: module, source, code, sentence, received and expected values, first and last time seen, count. Shown only when there is one |
+| Last actions | "Last actions (n)", folded: the [log of the actions](#log-of-the-actions). Always there |
 
 - **Problems.** Failing items are listed instead of the card that sums them up. A card that is
   more severe than its items is listed too. A column title sorts the list; a second click
@@ -71,6 +72,30 @@ The page is at the root address of STETHO.
   said to be that of a sent request.
 - **Limits.** A reload of the page forgets the lines, although the actions go on. A countdown can lag in a hidden tab until the next refresh.
 
+## Log of the actions
+
+The [public log of NURSE](actions.md#state-results-and-journal), at the bottom of the page: the
+last actions and refused requests, 100 at most, in the order of NURSE, the most recent first.
+
+| Column | Content |
+| --- | --- |
+| Date | When the request ended: how long ago, with the exact date on hover |
+| Action | The label in the [summary of NURSE](actions.md#catalogue-summary), or the code when it gives none, for example while actions are disabled. "Unreadable request" when NURSE could not read one |
+| Target | Its identifier, or nothing |
+| Asked by | The [requester](api.md#who-asks) |
+| Result | The result in words, with the reason of a refusal, **told in the past**: these texts are not those of a request being followed, which speak of the present. The output of a command is not shown |
+
+- **Never empty by mistake.** A log that is missing, unreadable or not exactly as in the contract
+  is said **unavailable**, and that this does not mean there was no action. One wrong entry hides
+  the whole log. A readable empty log says that there is none yet.
+- A refresh keeps the section open and its horizontal position. On a narrow screen the table
+  scrolls sideways. The keyboard can reach the table to scroll it, and keeps its focus there
+  across a refresh.
+- **Limits.** The page cannot tell an old log, which may even say that there is no action yet:
+  NURSE stopped, its state unusable, or its log file alone impossible to write all leave the
+  last one, even once a newer result is written. A running action is not listed before it ends. After a failed refresh, the log
+  keeps its words, under the warning. A date that cannot be shown is left blank.
+
 ## Rendering and refresh
 
 The server renders the whole page (`stetho/web/page.py` prepares it, `templates/status.html`
@@ -108,7 +133,8 @@ the keyboard, with a visible focus.
 
 `tests/stetho/test_page.py` covers what the server renders: states, escaping, stale reports,
 problems, static files and their protection, and `test_page_actions.py` the buttons, the
-countdown and the texts given to the script. They only read the script.
+countdown and the texts given to the script. `test_page_log.py` covers the log. They only read
+the script.
 
 **The script has no automated test.** It was checked by hand in headless Chrome on made-up data:
 sorting, refresh keeping the open parts, sort, focus and scroll positions, the warning after a
@@ -119,7 +145,8 @@ cancelling, one request for a double click, the countdown, the following of an a
 refusal, the texts and hidden buttons offline, the focus kept on a button, and the 390 pixel
 screen, where a new line comes into sight from further down. Then, with real mouse events: a
 double click over the confirm button, a button withdrawn while the dialog is open, an error of a
-proxy, and the focus after a refresh. The other outcomes of a request were not tried. Repeat this after a change of the
+proxy, and the focus after a refresh. The log was checked there too: empty, after an action, kept open and in place by a refresh,
+unavailable, and on a 390 pixel screen. The other outcomes of a request were not tried. Repeat this after a change of the
 script.
 
 ## Decisions
@@ -136,6 +163,8 @@ script.
 - **Buttons,** 2026-11-30. In the cards and elements only, with a confirmation that names the
   action and what offers it, and warns that a restart interrupts Hermes. The result stays on
   the page. After a failed refresh, the banner and the pills change their words. A notice stays
-  until the script hides it. The log of the actions comes later.
+  until the script hides it.
+- **Log of the actions,** 2026-11-30. A folded section at the bottom, with the whole public log
+  of NURSE, actions and refusals, and the columns above.
 - **Countdown between restarts,** with the action buttons: while NURSE would refuse a restart as
   [too soon](actions.md#catalogue-summary), the page shows the time left.
