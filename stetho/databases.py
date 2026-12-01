@@ -172,7 +172,9 @@ def read_table(
             # A corrupt file is not a `OperationalError`: reading it again would not help.
             if type(error) is sqlite3.DatabaseError:
                 return SourceFailure(AnomalyCode.PARSE_ERROR)
-            delay = next(delays, None)
+            # A value that is too long will still be.
+            too_long = getattr(error, "sqlite_errorname", "") == "SQLITE_TOOBIG"
+            delay = None if too_long else next(delays, None)
             if delay is None or delay >= waits.remaining():
                 return _failure(error)
         waits.sleep(delay)

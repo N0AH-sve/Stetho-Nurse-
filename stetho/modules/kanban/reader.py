@@ -14,6 +14,7 @@ from stetho.anomalies import Anomaly, AnomalyCode, UnreadableReason, received_va
 from stetho.databases import MissingColumn, Query, Table, Waits, read_table
 from stetho.patterns import PROFILE_NAME
 from stetho.sources import (
+    Below,
     InvalidContentError,
     Sleep,
     SourceFailure,
@@ -318,20 +319,8 @@ def _board_name(content: bytes) -> str:
 
 def default_is_active(data_dir: Path, *, sleep: Sleep) -> tuple[bool, tuple[Anomaly, ...]]:
     """A command without a board acts on the active one: NURSE only handles the default one."""
-    try:
-        check_folders(data_dir, _ACTIVE_BOARD)
-    except FileNotFoundError:
-        return True, ()
-    except OSError:
-        failure = Anomaly(
-            code=AnomalyCode.SOURCE_UNREADABLE,
-            module=MODULE,
-            source=_ACTIVE_BOARD,
-            reason=UnreadableReason.OTHER,
-        )
-        return False, (failure,)
     result = read_source(
-        data_dir / _ACTIVE_BOARD, _board_name, max_bytes=_MAX_BOARD_BYTES, sleep=sleep
+        Below(data_dir, _ACTIVE_BOARD), _board_name, max_bytes=_MAX_BOARD_BYTES, sleep=sleep
     )
     if not isinstance(result, SourceFailure):
         return result == DEFAULT_BOARD, ()

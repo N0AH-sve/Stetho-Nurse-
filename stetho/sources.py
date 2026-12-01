@@ -20,6 +20,14 @@ class InvalidContentError(Exception):
 
 
 @dataclass(frozen=True)
+class Below:
+    """A file reached from the data folder without any link."""
+
+    data_dir: Path
+    name: str  # relative to `data_dir`
+
+
+@dataclass(frozen=True)
 class SourceFailure:
     code: AnomalyCode  # source_missing, source_unreadable or parse_error
     reason: UnreadableReason | None = None  # for source_unreadable
@@ -28,13 +36,14 @@ class SourceFailure:
 def check_folders(data_dir: Path, name: str) -> None:
     """Every folder that leads to `name`, below the data folder, is a real one: no link.
 
-    Raises `FileNotFoundError` when one is really absent, and another `OSError` otherwise.
+    Raises `FileNotFoundError` when one is really absent, and another `OSError` otherwise, never
+    `NotADirectoryError`: what is not a folder must not read as an absence.
     """
     path = data_dir
     for part in Path(name).parts[:-1]:
         path = path / part
         if not stat.S_ISDIR(path.lstat().st_mode):
-            raise OSError(errno.ENOTDIR if not path.is_symlink() else errno.ELOOP, "not a folder")
+            raise OSError(errno.ELOOP if path.is_symlink() else errno.EINVAL, "not a folder")
 
 
 def _read_bytes(path: Path, max_bytes: int, *, tail: bool) -> bytes:
@@ -60,8 +69,15 @@ def _read_bytes(path: Path, max_bytes: int, *, tail: bool) -> bytes:
     return content
 
 
+def _read_at(where: Path | Below, max_bytes: int, *, tail: bool) -> bytes:
+    if isinstance(where, Path):
+        return _read_bytes(where, max_bytes, tail=tail)
+    check_folders(where.data_dir, where.name)
+    return _read_bytes(where.data_dir / where.name, max_bytes, tail=tail)
+
+
 def read_source[T](
-    path: Path,
+    path: Path | Below,
     parse: Callable[[bytes], T],
     *,
     max_bytes: int,
@@ -73,7 +89,7 @@ def read_source[T](
     parse_retried = False
     while True:
         try:
-            return parse(_read_bytes(path, max_bytes, tail=tail))
+            return parse(_read_at(path, max_bytes, tail=tail))
         except (FileNotFoundError, NotADirectoryError):
             return SourceFailure(AnomalyCode.SOURCE_MISSING)
         except OSError as error:

@@ -11,19 +11,13 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from stetho.anomalies import HIDDEN, Anomaly, AnomalyCode, UnreadableReason, received_value
+from stetho.anomalies import HIDDEN, Anomaly, AnomalyCode, received_value
 from stetho.databases import Waits
 from stetho.modules.cron_jobs.incidents import DATABASE, Incident, Known, read_incidents
 from stetho.modules.gateway.reader import Adapter as GatewayAdapter
 from stetho.modules.gateway.reader import GatewayState, home_prefix, read_state_file
 from stetho.modules.scheduler.reader import read_heartbeat
-from stetho.sources import (
-    InvalidContentError,
-    Sleep,
-    SourceFailure,
-    check_folders,
-    read_source,
-)
+from stetho.sources import Below, InvalidContentError, SourceFailure, read_source
 from stetho.yamlfile import load_yaml
 
 MODULE = "cron_jobs"
@@ -35,7 +29,8 @@ _JOB_ID = re.compile(r"[a-z0-9]{6,32}")
 # Numbers, signs, `L`, `W` and the names of months and days: no other word fits.
 _CRON_NAMES = "JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC|SUN|MON|TUE|WED|THU|FRI|SAT"
 _CRON_FIELD = rf"(?:[0-9*/,?#LW-]|{_CRON_NAMES}){{1,20}}"
-_CRON_EXPRESSION = re.compile(rf"{_CRON_FIELD}(?: {_CRON_FIELD}){{4,5}}", re.IGNORECASE)
+# ASCII: without it, letters of other alphabets would match some of these.
+_CRON_EXPRESSION = re.compile(rf"{_CRON_FIELD}(?: {_CRON_FIELD}){{4,5}}", re.IGNORECASE | re.ASCII)
 _MAX_MINUTES = 10_000_000
 _FUTURE_TOLERANCE = timedelta(minutes=5)
 _OLDEST_DATE = datetime(2020, 1, 1, tzinfo=UTC)
@@ -294,16 +289,6 @@ class JobsReading:
     anomalies: tuple[Anomaly, ...]  # those of this module
 
 
-def _read_jobs_file(data_dir: Path, source: str, sleep: Sleep) -> dict[str, object] | SourceFailure:
-    try:
-        check_folders(data_dir, source)
-    except FileNotFoundError:
-        pass  # told by the reading
-    except OSError:
-        return SourceFailure(AnomalyCode.SOURCE_UNREADABLE, UnreadableReason.OTHER)
-    return read_source(data_dir / source, _parse_object, max_bytes=_MAX_BYTES, sleep=sleep)
-
-
 def read_jobs(
     data_dir: Path, profile: str, *, adapters: Adapters, now: datetime, waits: Waits
 ) -> JobsReading:
@@ -312,7 +297,7 @@ def read_jobs(
     state = read_state_file(data_dir, profile, adapter=adapters.gateway, now=now, sleep=sleep)
     missing = any(item.code is AnomalyCode.SOURCE_MISSING for item in state.anomalies)
     source = home_prefix(profile) + JOBS_FILE
-    result = _read_jobs_file(data_dir, source, sleep)
+    result = read_source(Below(data_dir, source), _parse_object, max_bytes=_MAX_BYTES, sleep=sleep)
     actionable = True
     if isinstance(result, SourceFailure):
         failure = Anomaly(code=result.code, module=MODULE, source=source, reason=result.reason)

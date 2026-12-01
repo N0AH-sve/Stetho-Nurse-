@@ -263,6 +263,7 @@ scheduler:
   title: "Planificateur"
   group: "Tâches planifiées"
   summary:
+    no_gateway: "Impossible à vérifier : ce profil n'a pas d'état de gateway"
     running: "En marche"
     silent: "Silencieux depuis {age} : les tâches planifiées ne sont plus lancées"
     failing: "Il tourne, mais aucun passage n'a réussi depuis {age}"
@@ -274,6 +275,7 @@ scheduler:
     all_running: "Tous les planificateurs sont en marche ({count})"
     of_profile: "{name} : {summary}"
   advice:
+    check_profile: "Vérifiez dans Hermes que quelque chose exécute les tâches planifiées de ce profil."
     silent: "Lisez les journaux de Hermes. Redémarrer le gateway peut relancer le planificateur, mais ne répare pas un problème de droits, de disque ou de fichier."
     check_logs: "Lisez les journaux de Hermes pour trouver pourquoi les passages du planificateur échouent."
     check_data: "Vérifiez la version de Hermes et que STETHO peut lire ses données."
@@ -289,6 +291,7 @@ cron_jobs:
   title: "Tâches cron"
   group: "Tâches planifiées"
   summary:
+    no_gateway: "Impossible à vérifier : ce profil n'a pas d'état de gateway"
     succeeded: "Le dernier passage a réussi"
     never_run: "Pas encore exécutée"
     running: "En cours"
@@ -315,6 +318,7 @@ cron_jobs:
     all_fine: "Aucun problème sur les tâches activées ({count})"
     of_job: "{name} : {summary}"
   advice:
+    check_profile: "Vérifiez dans Hermes que quelque chose exécute les tâches planifiées de ce profil."
     check_failure: "Lisez les journaux de Hermes pour trouver la cause de l'échec avant de la relancer."
     check_delivery: "Vérifiez les plateformes. Relancer la tâche la refait en entier, pas seulement l'envoi : vérifiez que c'est sans risque."
     check_settings: "Lisez les journaux de Hermes et corrigez le réglage : relancer la tâche n'y changerait rien."

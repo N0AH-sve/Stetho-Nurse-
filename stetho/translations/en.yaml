@@ -263,6 +263,7 @@ scheduler:
   title: "Scheduler"
   group: "Scheduled tasks"
   summary:
+    no_gateway: "Cannot be checked: this profile has no gateway state"
     running: "Running"
     silent: "Silent for {age}: scheduled tasks are no longer started"
     failing: "It runs, but no pass has succeeded for {age}"
@@ -274,6 +275,7 @@ scheduler:
     all_running: "All schedulers are running ({count})"
     of_profile: "{name}: {summary}"
   advice:
+    check_profile: "Check in Hermes that something runs the scheduled tasks of this profile."
     silent: "Read the Hermes logs. Restarting the gateway may start the scheduler again, but does not repair a rights, disk or file problem."
     check_logs: "Read the Hermes logs to find why the passes of the scheduler fail."
     check_data: "Check the version of Hermes and that STETHO can read its data."
@@ -289,6 +291,7 @@ cron_jobs:
   title: "Cron jobs"
   group: "Scheduled tasks"
   summary:
+    no_gateway: "Cannot be checked: this profile has no gateway state"
     succeeded: "The last run succeeded"
     never_run: "Never run yet"
     running: "Running"
@@ -315,6 +318,7 @@ cron_jobs:
     all_fine: "No problem with the enabled jobs ({count})"
     of_job: "{name}: {summary}"
   advice:
+    check_profile: "Check in Hermes that something runs the scheduled tasks of this profile."
     check_failure: "Read the Hermes logs to find why it fails before running it again."
     check_delivery: "Check the platforms. Running the job again repeats all of it, not only the sending: check that this is safe."
     check_settings: "Read the Hermes logs and fix the setting: running the job again would not help."

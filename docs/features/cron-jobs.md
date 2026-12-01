@@ -53,13 +53,14 @@ folder, side files included, refuses a database with a `-journal` file, and open
 names its columns and is limited in rows and to 2 s. An unreadable or locked database is read
 again like a [file](anomalies.md#reading-retries); SQLite waits 0.5 s for a lock at each try.
 
-- **Time shared by one reading.** All the databases of a module may take 40 % of the time limit
-  of its sensor, retries and waits for locks included. Once it is spent, each database gets one
-  short attempt, without retry: a few locked ones must not cost the whole card. **Limit:** the
-  databases read last then get fewer chances.
-- **Values.** One selected value is limited to 64 KiB, and the whole query fails above it; large
-  columns that are not selected do not count. A text that is not UTF-8 is read with replacement
-  characters, then checked like any value.
+- **Time shared by one reading.** The retries of the databases of a module, and their longer
+  waits for a lock, stop once 40 % of the time limit of its sensor has passed since the reading
+  began, other files included. Each database then still gets one short attempt. **This is not a
+  hard limit:** each of these attempts adds some time, so very many locked databases, around 60 in
+  a test, can still exceed the limit of the sensor and lose its card.
+- **Values.** A selected value, and a row being sorted, are limited to 64 KiB: above it, the whole
+  query fails, without retry. Large columns that are not selected do not count. A text that is not
+  UTF-8 is read with replacement characters, then checked like any value.
 
 **Read-only mount required:** with `mode=ro` on a folder it may write, SQLite can create or change
 the side files of Hermes. **Not verified:** that every database can be read through such a mount.
@@ -118,7 +119,8 @@ A job is shown by its identifier, or by the name that `modules.cron_jobs.job_lab
 ## Profiles
 
 With `profiles: auto`, the main profile is always expected, and another one if it has a
-`cron/jobs.json`. The rules of the [scheduler](scheduler.md#profiles) apply otherwise.
+`cron/jobs.json`. The rules of the [scheduler](scheduler.md#profiles) apply otherwise, including
+for a profile that [no gateway card covers](scheduler.md#profiles).
 
 ## Card
 

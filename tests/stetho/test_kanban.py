@@ -1,8 +1,8 @@
 """The Kanban sensor, from databases built from the made-up SQL."""
 
 import json
+import os
 import sqlite3
-import time
 from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
@@ -16,9 +16,11 @@ from nurse.hermes import HermesReader
 from nurse.settings import Action
 from stetho.anomalies import AnomalyCode
 from stetho.config import KANBAN_THRESHOLDS, Config, ConfigError, Language, parse_config
+from stetho.databases import Waits
 from stetho.i18n import load_translator
 from stetho.modules.gateway.rules import RulesError
 from stetho.modules.kanban import reader
+from stetho.modules.kanban import sensor as kanban_sensor
 from stetho.modules.kanban.rules import load_rules
 from stetho.modules.kanban.sensor import KanbanSensor
 from stetho.results import Item, SensorOutcome, Status
@@ -449,11 +451,14 @@ def test_every_value_of_the_adapter_has_its_words() -> None:
 # --- Boards that may hold tasks and cannot be listed -------------------------------------------
 
 
+AS_ROOT = pytest.mark.skipif(os.geteuid() == 0, reason="root can read every file")
+
+
 @pytest.mark.parametrize(
     "what",
     [
-        "boards refused",
-        "board refused",
+        pytest.param("boards refused", marks=AS_ROOT),
+        pytest.param("board refused", marks=AS_ROOT),
         "linked board",
         "linked boards",
         "linked kanban",
@@ -529,7 +534,12 @@ def test_no_button_when_the_active_board_is_behind_a_link(tmp_path: Path, target
     assert "kanban/current" in [item.source for item in found.anomalies]
 
 
-def test_locked_boards_do_not_cost_the_card_its_urgent_task(tmp_path: Path) -> None:
+def test_locked_boards_do_not_cost_the_card_its_urgent_task(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = FakeClock()
+    # Only the waits move this clock: the test does not depend on the speed of the machine.
+    monkeypatch.setattr(kanban_sensor, "Waits", lambda sleep, seconds: Waits(sleep, seconds, clock))
     gateway(tmp_path)
     board(tmp_path / "kanban.db", silent())
     holders = []
@@ -543,16 +553,29 @@ def test_locked_boards_do_not_cost_the_card_its_urgent_task(tmp_path: Path) -> N
         holder.commit()
         holders.append(holder)
     sensor = KanbanSensor(config(tmp_path), load_translator(Language.EN))
-    started = time.monotonic()
     try:
-        result = sensor.read(NOW, time.sleep).result
+        result = sensor.read(NOW, clock.sleep).result
     finally:
         for holder in holders:
             holder.close()
 
-    # Well within the 5 s that the probe gives to a sensor.
-    assert time.monotonic() - started < 3.5
+    # 40 % of 5 s for the three locked boards, where each alone would wait 1.7 s: the first one
+    # has all its retries, the second one gets what is left, the third one none.
+    assert clock.slept == [0.2, 0.5, 1.0, 0.2]
     assert (result.status, [item.actions for item in result.items]) == (
         Status.CRITICAL,
         [(REPAIR,)],
     )
+
+
+class FakeClock:
+    def __init__(self) -> None:
+        self.now = 0.0
+        self.slept: list[float] = []
+
+    def __call__(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.slept.append(seconds)
+        self.now += seconds

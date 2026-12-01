@@ -31,7 +31,10 @@ def config(data_dir: Path, **changes: Any) -> Config:
     document = yaml.safe_load((ROOT / "config" / "stetho.example.yaml").read_text("utf-8"))
     document["hermes"]["data_dir"] = str(data_dir)
     for name, values in changes.items():
-        document["modules"][name] = (document["modules"][name] or {}) | values
+        if name == "profiles":
+            document["hermes"]["profiles"] = values
+        else:
+            document["modules"][name] |= values
     return parse_config(document)
 
 
@@ -510,7 +513,8 @@ def test_an_incident_of_hermes_is_shown_without_changing_the_status(
 
 
 @pytest.mark.parametrize(
-    "expression", ["my secret token is hunter2", "a b c d e", "0 8 * * made-up"]
+    "expression",
+    ["my secret token is hunter2", "a b c d e", "0 8 * * made-up", "\u017fun 0 0 0 0"],
 )
 def test_a_schedule_that_holds_words_is_not_shown(tmp_path: Path, expression: str) -> None:
     item = only(tmp_path, schedule={"kind": "cron", "expr": expression})
@@ -549,3 +553,39 @@ def test_the_jobs_are_not_read_behind_a_link(tmp_path: Path, kind: str) -> None:
     result = run(home).result
 
     assert (result.status, result.items) == (Status.UNKNOWN, ())
+
+
+def orphan(home: Path) -> Path:
+    """A named profile with jobs, without a gateway state file."""
+    profile = home / "profiles" / "orphan"
+    jobs_file(profile, job(last_status="error", failure_streak=9))
+    return profile
+
+
+def test_jobs_that_no_gateway_card_covers_are_a_problem(tmp_path: Path) -> None:
+    orphan(tmp_path)
+
+    result = outcome(tmp_path, job()).result
+
+    found = next(item for item in result.items if item.id == f"orphan/{JOB}")
+    assert (found.status, found.assessed, found.actions) == (Status.UNKNOWN, True, ())
+    assert "no gateway state" in found.summary
+    assert (result.status, result.assessed) == (Status.UNKNOWN, True)
+    assert result.advice is not None
+
+
+def test_a_profile_without_gateway_or_job_is_still_told(tmp_path: Path) -> None:
+    jobs_file(tmp_path / "profiles" / "orphan")
+
+    result = outcome(tmp_path, job()).result
+
+    assert (result.status, result.assessed) == (Status.UNKNOWN, True)
+    assert "no gateway state" in result.summary
+
+
+def test_a_listed_profile_is_covered_by_the_gateway_card(tmp_path: Path) -> None:
+    orphan(tmp_path)
+
+    result = outcome(tmp_path, job(), profiles=["default", "orphan"]).result
+
+    assert (result.status, result.assessed) == (Status.UNKNOWN, False)

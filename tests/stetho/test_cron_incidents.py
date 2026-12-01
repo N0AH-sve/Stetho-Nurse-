@@ -1,7 +1,6 @@
 """The incidents of the cron jobs, from databases built from the made-up SQL."""
 
 import sqlite3
-import time
 from collections.abc import Iterator
 from contextlib import closing
 from datetime import UTC, datetime
@@ -237,13 +236,26 @@ def selected(home: Path, waits: Waits) -> object:
 
 def test_no_attempt_follows_once_the_time_is_spent(locked: Path) -> None:
     slept: list[float] = []
-    started = time.monotonic()
 
-    found = selected(locked, Waits(slept.append, 0))
+    found = selected(locked, Waits(slept.append, 0, lambda: 0.0))
 
     assert found == SourceFailure(AnomalyCode.SOURCE_UNREADABLE, UnreadableReason.LOCKED)
     assert slept == []
-    assert time.monotonic() - started < 0.4
+
+
+@pytest.mark.parametrize(
+    ("seconds", "waited"),
+    [(0.2, []), (0.3, [0.2]), (0.9, [0.2, 0.5]), (60, [0.2, 0.5, 1.0])],
+)
+def test_the_retries_stop_with_the_shared_time(
+    locked: Path, seconds: float, waited: list[float]
+) -> None:
+    slept: list[float] = []
+
+    # A clock that only the waits move.
+    selected(locked, Waits(slept.append, seconds, lambda: sum(slept)))
+
+    assert slept == waited
 
 
 def test_a_database_is_still_read_once_the_time_is_spent(tmp_path: Path) -> None:
@@ -267,9 +279,12 @@ def test_a_value_that_is_not_utf_8_stops_no_reading_and_names_no_lock(tmp_path: 
 def test_a_value_that_is_too_long_is_not_loaded(tmp_path: Path) -> None:
     database(tmp_path, ("x" * 100_000, "alerted", "auth", NOW.isoformat()))
 
-    found = selected(tmp_path, no_wait())
+    slept: list[float] = []
+
+    found = selected(tmp_path, Waits(slept.append, 60))
 
     assert found == SourceFailure(AnomalyCode.SOURCE_UNREADABLE, UnreadableReason.OTHER)
+    assert slept == []  # reading it again could not succeed
 
 
 def test_a_large_column_that_is_not_selected_changes_nothing(tmp_path: Path) -> None:

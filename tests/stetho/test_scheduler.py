@@ -455,3 +455,16 @@ def test_the_card_is_in_the_language_of_the_installation(
 
     assert "Silent" not in result.summary
     assert result.title != "Scheduler"
+
+
+def test_a_scheduler_that_no_gateway_card_covers_is_a_problem(tmp_path: Path) -> None:
+    gateway(tmp_path)
+    ticker(tmp_path)
+    ticker(tmp_path / "profiles" / "orphan", heartbeat=epoch(900))
+
+    result = read(sensor(tmp_path)).result
+
+    item = by_id(result)["orphan"]
+    assert (item.status, item.assessed, item.actions) == (Status.UNKNOWN, True, ())
+    assert "no gateway state" in item.summary
+    assert (result.status, result.assessed) == (Status.UNKNOWN, True)
