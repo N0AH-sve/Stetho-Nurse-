@@ -61,7 +61,11 @@ Read in order: the first that matches wins.
 - A listed profile is always expected, unless the main gateway serves it and it has no
   heartbeat of its own.
 - A profile without a gateway state file that the main gateway serves is assessed with that
-  gateway. Another one without a state file is not assessed.
+  gateway.
+- **With `profiles: auto`, another named profile without a state file is covered by no gateway
+  card:** while the `gateway` module is on, it is `unknown` and **assessed**, and says that it has
+  no gateway state, without action. A listed one is expected by the gateway card, and is not
+  assessed. Without the `gateway` module, the rule above applies. Decided on 2026-12-01.
 
 ## Card
 

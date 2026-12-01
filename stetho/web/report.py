@@ -58,6 +58,7 @@ def _outdated_item(item: Item, summary: str) -> Item:
         advice=None,
         details=(),
         actions=(),
+        target=None,
         assessed=True,  # old data is a problem, whatever it said
     )
 

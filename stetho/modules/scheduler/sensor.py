@@ -7,7 +7,13 @@ from stetho.anomalies import Anomaly
 from stetho.config import Config
 from stetho.durations import duration_text
 from stetho.i18n import Translator
-from stetho.modules.gateway.reader import ROOT_PROFILE, ProfileReader, load_adapter, runs_now
+from stetho.modules.gateway.reader import (
+    ROOT_PROFILE,
+    ProfileReader,
+    load_adapter,
+    no_gateway_covers,
+    runs_now,
+)
 from stetho.modules.gateway.rules import load_rules as load_gateway_rules
 from stetho.modules.scheduler.reader import HEARTBEAT, MODULE, SchedulerReading, read_scheduler
 from stetho.modules.scheduler.rules import Verdict, evaluate, load_rules
@@ -65,7 +71,19 @@ class SchedulerSensor:
         )
         readings = [reading for _, reading in found]
         root = next((r for r in readings if r.profile == ROOT_PROFILE), None)
-        diagnoses = tuple(self._diagnose(self._with_gateway(r, root), now) for r in readings)
+        served = () if root is None else _served_by(root)
+        diagnoses = tuple(
+            self._uncovered(r)
+            if self._config.modules.gateway.enabled
+            and no_gateway_covers(
+                self._config.hermes,
+                r.profile,
+                has_state_file=r.has_gateway_file,
+                served=served,
+            )
+            else self._diagnose(self._with_gateway(r, root), now)
+            for r in readings
+        )
         anomalies = (*global_anomalies, *(a for d in diagnoses for a in d.anomalies))
         return SensorOutcome(self._result(diagnoses, global_anomalies, anomalies, now), anomalies)
 
@@ -98,6 +116,17 @@ class SchedulerSensor:
             None if verdict.advice is None else text(f"scheduler.advice.{verdict.advice}"),
             self._details(reading, now),
             self._actions(reading, verdict.repair),
+            anomalies=reading.anomalies,
+        )
+
+    def _uncovered(self, reading: SchedulerReading) -> _Diagnosis:
+        """No card says why nothing may run this profile: this one must."""
+        text = self._translator.text
+        return _Diagnosis(
+            reading.profile,
+            Status.UNKNOWN,
+            text("scheduler.summary.no_gateway"),
+            text("scheduler.advice.check_profile"),
             anomalies=reading.anomalies,
         )
 

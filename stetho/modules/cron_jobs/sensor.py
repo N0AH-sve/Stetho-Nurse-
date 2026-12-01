@@ -6,6 +6,7 @@ from datetime import datetime
 
 from stetho.anomalies import Anomaly
 from stetho.config import Config
+from stetho.databases import DATABASE_SHARE, Waits
 from stetho.durations import duration_text
 from stetho.i18n import Translator
 from stetho.modules.cron_jobs.incidents import Incident
@@ -20,7 +21,12 @@ from stetho.modules.cron_jobs.reader import (
     read_jobs,
 )
 from stetho.modules.cron_jobs.rules import Verdict, evaluate, load_rules
-from stetho.modules.gateway.reader import ROOT_PROFILE, ProfileReader, runs_now
+from stetho.modules.gateway.reader import (
+    ROOT_PROFILE,
+    ProfileReader,
+    no_gateway_covers,
+    runs_now,
+)
 from stetho.modules.gateway.reader import load_adapter as load_gateway_adapter
 from stetho.modules.gateway.rules import load_rules as load_gateway_rules
 from stetho.modules.scheduler.rules import load_rules as load_scheduler_rules
@@ -67,13 +73,14 @@ class CronJobsSensor:
         return self._translator.text("cron_jobs.group")
 
     def read(self, now: datetime, sleep: Sleep) -> SensorOutcome:
+        waits = Waits(sleep, self._config.probe.sensor_timeout_seconds * DATABASE_SHARE)
         found, global_anomalies = self._profiles.read(
             lambda profile: read_jobs(
                 self._config.hermes.data_dir,
                 profile,
                 adapters=self._adapters,
                 now=now,
-                sleep=sleep,
+                waits=waits,
             )
         )
         readings = [reading for _, reading in found]
@@ -90,7 +97,15 @@ class CronJobsSensor:
                 and reading.profile in _served_by(root)
             ):
                 gateway, file_anomalies = root.gateway, root.file_anomalies
-            if runs_now(gateway, now, self._late_after):
+            if self._config.modules.gateway.enabled and no_gateway_covers(
+                self._config.hermes,
+                reading.profile,
+                has_state_file=reading.has_gateway_file,
+                served=() if root is None else _served_by(root),
+            ):
+                cards.append(self._uncovered(reading, several))
+                anomalies.extend(reading.anomalies)
+            elif runs_now(gateway, now, self._late_after):
                 cards.append(self._card(reading, now, several))
                 anomalies.extend(reading.anomalies)
             elif self._config.modules.gateway.enabled:
@@ -129,6 +144,21 @@ class CronJobsSensor:
             for job in reading.jobs
         )
 
+    def _uncovered(self, reading: JobsReading, several: bool) -> _Card:
+        """No card says why nothing may run these jobs: this one must."""
+        text = self._translator.text
+        items = tuple(
+            Item(
+                id=f"{reading.profile}/{job.id}",
+                label=self._label(reading, job, several),
+                status=Status.UNKNOWN,
+                summary=text("cron_jobs.summary.no_gateway"),
+                advice=text("cron_jobs.advice.check_profile"),
+            )
+            for job in reading.jobs
+        )
+        return _Card(items, True, "no_gateway", "check_profile")
+
     def _card(self, reading: JobsReading, now: datetime, several: bool) -> _Card:
         # Without a scheduler card, a late job is the only sign of a silent scheduler.
         silent = (
@@ -148,7 +178,8 @@ class CronJobsSensor:
         verdict = evaluate(job, self._rules, now, scheduler_silent=silent)
         advice = None if verdict.advice is None else text(f"cron_jobs.advice.{verdict.advice}")
         # An action names no profile: only the main one can be acted on.
-        actions = verdict.actions if reading.profile == ROOT_PROFILE else ()
+        usable = reading.profile == ROOT_PROFILE and reading.actionable
+        actions = verdict.actions if usable else ()
         return Item(
             id=f"{reading.profile}/{job.id}",
             label=self._label(reading, job, several),

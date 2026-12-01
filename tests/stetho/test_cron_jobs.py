@@ -31,7 +31,10 @@ def config(data_dir: Path, **changes: Any) -> Config:
     document = yaml.safe_load((ROOT / "config" / "stetho.example.yaml").read_text("utf-8"))
     document["hermes"]["data_dir"] = str(data_dir)
     for name, values in changes.items():
-        document["modules"][name] = (document["modules"][name] or {}) | values
+        if name == "profiles":
+            document["hermes"]["profiles"] = values
+        else:
+            document["modules"][name] |= values
     return parse_config(document)
 
 
@@ -436,7 +439,7 @@ def test_an_anomaly_beside_a_stopped_profile_does_not_hide_the_others(tmp_path: 
     gateway(second, gateway_state="stopped")
     jobs_file(second, job())
 
-    result = outcome(tmp_path, job(failure_streak=-1)).result
+    result = outcome(tmp_path, job(last_run_at="yesterday")).result
 
     assert (result.status, result.assessed) == (Status.UNKNOWN, True)
     assert result.summary.startswith("Some jobs are not assessed")
@@ -507,3 +510,82 @@ def test_an_incident_of_hermes_is_shown_without_changing_the_status(
     (item,) = found.result.items
     assert (item.status, item.details[-1].value) == (Status.OK, value)
     assert MARKER not in repr(found)
+
+
+@pytest.mark.parametrize(
+    "expression",
+    ["my secret token is hunter2", "a b c d e", "0 8 * * made-up", "\u017fun 0 0 0 0"],
+)
+def test_a_schedule_that_holds_words_is_not_shown(tmp_path: Path, expression: str) -> None:
+    item = only(tmp_path, schedule={"kind": "cron", "expr": expression})
+
+    assert "Schedule" not in [detail.label for detail in item.details]
+
+
+@pytest.mark.parametrize("expression", ["0 8 * * MON-FRI", "0 0 L JAN,jul ?", "*/5 * 15W * 5#3"])
+def test_the_usual_cron_lines_are_shown(tmp_path: Path, expression: str) -> None:
+    item = only(tmp_path, schedule={"kind": "cron", "expr": expression})
+
+    assert f"Cron: {expression}" in [detail.value for detail in item.details]
+
+
+@pytest.mark.parametrize("streak", ["x", -1, True])
+def test_a_count_that_cannot_be_used_is_never_healthy(tmp_path: Path, streak: object) -> None:
+    assert only(tmp_path, failure_streak=streak).status is Status.UNKNOWN
+
+
+def test_no_action_on_a_file_that_nurse_would_refuse_whole(tmp_path: Path) -> None:
+    result = outcome(tmp_path, job(last_status="error"), "not a job").result
+
+    assert [(item.status, item.actions, item.target) for item in result.items] == [
+        (Status.WARN, (), None)
+    ]
+
+
+@pytest.mark.parametrize("kind", ["real", "broken"])
+def test_the_jobs_are_not_read_behind_a_link(tmp_path: Path, kind: str) -> None:
+    home, elsewhere = tmp_path / "home", tmp_path / "elsewhere"
+    jobs_file(elsewhere, job(last_status="error"))
+    gateway(home)
+    target = elsewhere / "cron" if kind == "real" else tmp_path / "nowhere"
+    (home / "cron").symlink_to(target)
+
+    result = run(home).result
+
+    assert (result.status, result.items) == (Status.UNKNOWN, ())
+
+
+def orphan(home: Path) -> Path:
+    """A named profile with jobs, without a gateway state file."""
+    profile = home / "profiles" / "orphan"
+    jobs_file(profile, job(last_status="error", failure_streak=9))
+    return profile
+
+
+def test_jobs_that_no_gateway_card_covers_are_a_problem(tmp_path: Path) -> None:
+    orphan(tmp_path)
+
+    result = outcome(tmp_path, job()).result
+
+    found = next(item for item in result.items if item.id == f"orphan/{JOB}")
+    assert (found.status, found.assessed, found.actions) == (Status.UNKNOWN, True, ())
+    assert "no gateway state" in found.summary
+    assert (result.status, result.assessed) == (Status.UNKNOWN, True)
+    assert result.advice is not None
+
+
+def test_a_profile_without_gateway_or_job_is_still_told(tmp_path: Path) -> None:
+    jobs_file(tmp_path / "profiles" / "orphan")
+
+    result = outcome(tmp_path, job()).result
+
+    assert (result.status, result.assessed) == (Status.UNKNOWN, True)
+    assert "no gateway state" in result.summary
+
+
+def test_a_listed_profile_is_covered_by_the_gateway_card(tmp_path: Path) -> None:
+    orphan(tmp_path)
+
+    result = outcome(tmp_path, job(), profiles=["default", "orphan"]).result
+
+    assert (result.status, result.assessed) == (Status.UNKNOWN, False)

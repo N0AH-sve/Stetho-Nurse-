@@ -11,9 +11,10 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from stetho.anomalies import Anomaly, AnomalyCode, UnreadableReason, received_value
-from stetho.databases import MissingColumn, Query, Table, read_table
+from stetho.databases import MissingColumn, Query, Table, Waits, read_table
 from stetho.patterns import PROFILE_NAME
 from stetho.sources import (
+    Below,
     InvalidContentError,
     Sleep,
     SourceFailure,
@@ -227,15 +228,15 @@ def database_of(board: str) -> str:
     return "kanban.db" if board == DEFAULT_BOARD else f"{_BOARDS_DIR}/{board}/kanban.db"
 
 
-def read_board(data_dir: Path, board: str, *, wanted: Wanted, now: datetime, sleep: Sleep) -> Board:
+def read_board(data_dir: Path, board: str, *, wanted: Wanted, now: datetime, waits: Waits) -> Board:
     """`now` must have a time zone."""
     source = database_of(board)
     parser = _Parser(source, wanted.adapter, now)
-    counts = parser.counts(parser.rows(read_table(data_dir, source, _COUNTS, sleep=sleep)))
+    counts = parser.counts(parser.rows(read_table(data_dir, source, _COUNTS, waits=waits)))
     tasks: tuple[Task, ...] = ()
     if parser.complete:  # a database that failed once is not tried again
         query = _tasks_query(wanted.failing_streak)
-        tasks = parser.tasks(parser.rows(read_table(data_dir, source, query, sleep=sleep)))
+        tasks = parser.tasks(parser.rows(read_table(data_dir, source, query, waits=waits)))
     return Board(
         name=board,
         tasks=tasks,
@@ -318,20 +319,8 @@ def _board_name(content: bytes) -> str:
 
 def default_is_active(data_dir: Path, *, sleep: Sleep) -> tuple[bool, tuple[Anomaly, ...]]:
     """A command without a board acts on the active one: NURSE only handles the default one."""
-    try:
-        check_folders(data_dir, _ACTIVE_BOARD)
-    except FileNotFoundError:
-        return True, ()
-    except OSError:
-        failure = Anomaly(
-            code=AnomalyCode.SOURCE_UNREADABLE,
-            module=MODULE,
-            source=_ACTIVE_BOARD,
-            reason=UnreadableReason.OTHER,
-        )
-        return False, (failure,)
     result = read_source(
-        data_dir / _ACTIVE_BOARD, _board_name, max_bytes=_MAX_BOARD_BYTES, sleep=sleep
+        Below(data_dir, _ACTIVE_BOARD), _board_name, max_bytes=_MAX_BOARD_BYTES, sleep=sleep
     )
     if not isinstance(result, SourceFailure):
         return result == DEFAULT_BOARD, ()

@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from stetho.anomalies import AnomalyCode, UnreadableReason
-from stetho.sources import InvalidContentError, SourceFailure, read_source
+from stetho.sources import Below, InvalidContentError, SourceFailure, read_source
 
 
 class Waits:
@@ -190,3 +190,46 @@ def test_a_reading_leaves_nothing_open(tmp_path: Path, kind: str) -> None:
         read_source(path, bytes, max_bytes=100, sleep=Waits(), tail=kind == "tail")
 
     assert open_descriptors() == before
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can read every file")
+def test_a_refused_folder_below_the_data_folder_is_told_and_retried(tmp_path: Path) -> None:
+    folder = tmp_path / "profiles" / "second"
+    folder.mkdir(parents=True)
+    (folder / "file").write_bytes(b"good")
+    (tmp_path / "profiles").chmod(0)
+    waits = Waits()
+    try:
+        found = read_source(
+            Below(tmp_path, "profiles/second/file"), bytes, max_bytes=100, sleep=waits
+        )
+    finally:
+        (tmp_path / "profiles").chmod(0o755)
+
+    assert found == SourceFailure(AnomalyCode.SOURCE_UNREADABLE, UnreadableReason.PERMISSION_DENIED)
+    assert len(waits.delays) == 3
+
+
+@pytest.mark.parametrize(
+    ("what", "code"),
+    [
+        ("nothing", AnomalyCode.SOURCE_MISSING),
+        ("a file", AnomalyCode.SOURCE_UNREADABLE),
+        ("a link", AnomalyCode.SOURCE_UNREADABLE),
+        ("a broken link", AnomalyCode.SOURCE_UNREADABLE),
+    ],
+)
+def test_only_a_real_absence_reads_as_missing_below_the_data_folder(
+    tmp_path: Path, what: str, code: AnomalyCode
+) -> None:
+    if what == "a file":
+        (tmp_path / "cron").write_bytes(b"x")
+    elif what != "nothing":
+        (tmp_path / "real").mkdir()
+        (tmp_path / "real" / "file").write_bytes(b"good")
+        (tmp_path / "cron").symlink_to(tmp_path / ("real" if what == "a link" else "nowhere"))
+
+    found = read_source(Below(tmp_path, "cron/file"), bytes, max_bytes=100, sleep=Waits())
+
+    assert isinstance(found, SourceFailure)
+    assert found.code is code

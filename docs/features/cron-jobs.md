@@ -16,13 +16,15 @@ It is limited to 4 MiB, like in NURSE, and is never modified.
 
 **Only identifiers, switches, states, dates, counts and schedules are kept.** The name of a job,
 which may come from its prompt, and every free text, error texts included, never leave the reader.
-The schedule is rebuilt from the interval or the cron line, never from its `display` text.
+The schedule is rebuilt from the interval or the cron line, never from its `display` text. A cron
+line is shown only if it holds numbers, signs, `L`, `W` and the names of months and days.
+No link below the data folder leads to the file.
 
 | Field | Used as |
 | --- | --- |
 | `id` | 6 to 32 lowercase letters or digits, as NURSE accepts a target |
 | `enabled` | Boolean |
-| `last_status`, `next_run_at` | Must be there, even empty |
+| `last_status`, `next_run_at` | Must be there, even empty. **Limit:** an enabled job with no next run is never late |
 | `state`, `last_run_at`, `failure_streak`, `run_claim`, `fire_claim`, `schedule` | May be absent |
 | `last_error`, `last_delivery_error` | Only whether one of them is there |
 
@@ -50,6 +52,15 @@ folder, side files included, refuses a database with a `-journal` file, and open
 `-wal` or `-shm` as `immutable`, dropping the reading if the file changes meanwhile. A query
 names its columns and is limited in rows and to 2 s. An unreadable or locked database is read
 again like a [file](anomalies.md#reading-retries); SQLite waits 0.5 s for a lock at each try.
+
+- **Time shared by one reading.** The retries of the databases of a module, and their longer
+  waits for a lock, stop once 40 % of the time limit of its sensor has passed since the reading
+  began, other files included. Each database then still gets one short attempt. **This is not a
+  hard limit:** each of these attempts adds some time, so very many locked databases, around 60 in
+  a test, can still exceed the limit of the sensor and lose its card.
+- **Values.** A selected value, and a row being sorted, are limited to 64 KiB: above it, the whole
+  query fails, without retry. Large columns that are not selected do not count. A text that is not
+  UTF-8 is read with replacement characters, then checked like any value.
 
 **Read-only mount required:** with `mode=ro` on a folder it may write, SQLite can create or change
 the side files of Hermes. **Not verified:** that every database can be read through such a mount.
@@ -87,6 +98,8 @@ For each job, the first that matches wins.
   and the job is not told late.
 - **A rerun runs the whole job again,** not only its delivery: the advice says so.
 - **Main profile only** for actions, since an action names no profile.
+- **No action at all** on the jobs of a file whose list holds something else than jobs: NURSE
+  refuses such a file as a whole.
 - **Thresholds.** `modules.cron_jobs.overrides.late_after_minutes`, `stuck_after_minutes` and
   `failing_streak` in `stetho.yaml`.
 - **Limit:** the runs of `cron/executions.db` are not read, only its incidents. NURSE reads them,
@@ -106,7 +119,8 @@ A job is shown by its identifier, or by the name that `modules.cron_jobs.job_lab
 ## Profiles
 
 With `profiles: auto`, the main profile is always expected, and another one if it has a
-`cron/jobs.json`. The rules of the [scheduler](scheduler.md#profiles) apply otherwise.
+`cron/jobs.json`. The rules of the [scheduler](scheduler.md#profiles) apply otherwise, including
+for a profile that [no gateway card covers](scheduler.md#profiles).
 
 ## Card
 

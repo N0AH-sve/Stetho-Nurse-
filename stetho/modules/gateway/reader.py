@@ -372,6 +372,19 @@ def runs_now(gateway: GatewayState | None, now: datetime, late_after: timedelta)
     )
 
 
+def no_gateway_covers(
+    hermes: HermesSettings, profile: str, *, has_state_file: bool, served: tuple[str, ...]
+) -> bool:
+    """A profile whose gateway no card tells about. With `auto`, the gateway module follows the
+    profiles that have a state file; a listed one is always expected there."""
+    return (
+        hermes.profiles == "auto"
+        and profile != ROOT_PROFILE
+        and not has_state_file
+        and profile not in served
+    )
+
+
 def _has_file(home: Path, name: str) -> bool:
     try:
         (home / name).lstat()

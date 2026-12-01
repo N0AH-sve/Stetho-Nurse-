@@ -7,6 +7,7 @@ import os
 import sqlite3
 import stat
 import time
+from collections.abc import Callable
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
@@ -14,9 +15,34 @@ from pathlib import Path
 from stetho.anomalies import AnomalyCode, UnreadableReason
 from stetho.sources import UNREADABLE_DELAYS, Sleep, SourceFailure
 
+# The part of the time limit of a sensor that its databases may take.
+DATABASE_SHARE = 0.4
 _BUSY_SECONDS = 0.5  # how long SQLite waits for a lock before an attempt fails
 _QUERY_SECONDS = 2.0
+# Once the time of a reading is spent, each database still gets one short attempt.
+_SPENT_BUSY_SECONDS = 0.05
+_SPENT_QUERY_SECONDS = 0.2
+# A value that is selected is short. Large columns that are not selected do not count.
+_MAX_VALUE_BYTES = 64 * 1024
 _SIDE_FILES = ("-journal", "-wal", "-shm")
+
+
+class Waits:
+    """The time that one reading of a sensor may spend on all its databases.
+
+    Without it, a few locked ones would reach the time limit of the sensor, and its whole card
+    would be lost.
+    """
+
+    def __init__(
+        self, sleep: Sleep, seconds: float, clock: Callable[[], float] = time.monotonic
+    ) -> None:
+        self.sleep = sleep
+        self._clock = clock
+        self._until = clock() + seconds
+
+    def remaining(self) -> float:
+        return max(self._until - self._clock(), 0.0)
 
 
 @dataclass(frozen=True)
@@ -85,16 +111,21 @@ def _identity(path: Path) -> tuple[int, int, int]:
     return found.st_ino, found.st_size, found.st_mtime_ns
 
 
-def _query(path: Path, query: Query) -> Table | MissingColumn:
+def _query(path: Path, query: Query, seconds: float) -> Table | MissingColumn:
     # Opened once to tell a refused access, which SQLite does not.
     os.close(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK))
     # `immutable` only for an idle database: it then creates no side file.
     idle = not _in_use(path)
     before = _identity(path)
     uri = f"{path.as_uri()}?mode=ro" + ("&immutable=1" if idle else "")
-    deadline = time.monotonic() + _QUERY_SECONDS
+    deadline = time.monotonic() + max(min(seconds, _QUERY_SECONDS), _SPENT_QUERY_SECONDS)
+    busy = max(min(seconds, _BUSY_SECONDS), _SPENT_BUSY_SECONDS)
     result: Table | MissingColumn
-    with closing(sqlite3.connect(uri, uri=True, timeout=_BUSY_SECONDS)) as connection:
+    with closing(sqlite3.connect(uri, uri=True, timeout=busy)) as connection:
+        # A value that is not text must not stop the reading of the others, nor have its
+        # content quoted by an error.
+        connection.text_factory = lambda value: value.decode("utf-8", "replace")
+        connection.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, _MAX_VALUE_BYTES)
         connection.set_progress_handler(lambda: time.monotonic() > deadline, 1000)
         found = connection.execute(
             "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (query.table,)
@@ -121,26 +152,29 @@ def _failure(error: Exception) -> SourceFailure:
     reason = UnreadableReason.OTHER
     if isinstance(error, PermissionError):
         reason = UnreadableReason.PERMISSION_DENIED
-    elif isinstance(error, sqlite3.OperationalError) and "locked" in str(error):
+    # The name of the error, never its message, which may quote a value.
+    elif getattr(error, "sqlite_errorname", "").startswith(("SQLITE_BUSY", "SQLITE_LOCKED")):
         reason = UnreadableReason.LOCKED
     return SourceFailure(AnomalyCode.SOURCE_UNREADABLE, reason)
 
 
 def read_table(
-    data_dir: Path, name: str, query: Query, *, sleep: Sleep
+    data_dir: Path, name: str, query: Query, *, waits: Waits
 ) -> Table | MissingColumn | SourceFailure:
     """Run one query on one table. `name` is relative to the Hermes data directory."""
     delays = iter(UNREADABLE_DELAYS)
     while True:
         try:
-            return _query(_file(data_dir, name), query)
+            return _query(_file(data_dir, name), query, waits.remaining())
         except FileNotFoundError:
             return SourceFailure(AnomalyCode.SOURCE_MISSING)
         except (OSError, sqlite3.Error) as error:
             # A corrupt file is not a `OperationalError`: reading it again would not help.
             if type(error) is sqlite3.DatabaseError:
                 return SourceFailure(AnomalyCode.PARSE_ERROR)
-            delay = next(delays, None)
-            if delay is None:
+            # A value that is too long will still be.
+            too_long = getattr(error, "sqlite_errorname", "") == "SQLITE_TOOBIG"
+            delay = None if too_long else next(delays, None)
+            if delay is None or delay >= waits.remaining():
                 return _failure(error)
-        sleep(delay)
+        waits.sleep(delay)
