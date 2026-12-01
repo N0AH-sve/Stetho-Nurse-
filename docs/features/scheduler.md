@@ -79,6 +79,7 @@ profiles cannot be listed, there is one item for each.
 | A scheduler has a problem | The worst status; the sentence names the profile |
 | Profiles that cannot be listed | At least `unknown` |
 | Only unknown because some gateway does not run | Not assessed |
+| Some not assessed, and an anomaly in an assessed one that is not `unknown` | `unknown`; the sentence says that some are not assessed and that data is unexpected |
 
 ## Anomalies
 
