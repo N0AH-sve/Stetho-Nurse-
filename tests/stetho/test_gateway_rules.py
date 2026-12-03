@@ -334,8 +334,31 @@ def test_other_advice_stays_when_the_intent_cannot_be_read(
     assert judge(reading(desired_state_unrecognised=True, **changes)).advice == advice
 
 
-def test_healthy_gateway_stopped_on_purpose_has_no_advice() -> None:
-    assert judge(reading(desired_state="stopped")).advice is None
+def test_running_gateway_recorded_as_stopped_is_a_warning() -> None:
+    # Hermes would not start it again after a restart of the container.
+    verdict = judge(reading(desired_state="stopped"))
+
+    assert (verdict.status, verdict.summary, verdict.advice, verdict.actions) == (
+        Status.WARN,
+        "online_recorded_stopped",
+        "record_intent",
+        (),
+    )
+
+
+@pytest.mark.parametrize(
+    "changes", [{}, {"desired_state": "running"}, {"state": "degraded", "desired_state": "stopped"}]
+)
+def test_only_a_running_gateway_recorded_as_stopped_asks_to_record_the_intent(
+    changes: dict[str, Any],
+) -> None:
+    assert judge(reading(**changes)).advice != "record_intent"
+
+
+def test_a_late_gateway_recorded_as_stopped_is_told_as_late() -> None:
+    verdict = judge(reading(desired_state="stopped", age=3600))
+
+    assert (verdict.status, verdict.advice) == (Status.CRITICAL, "deliberate_stop")
 
 
 @pytest.mark.parametrize(
@@ -396,7 +419,7 @@ def break_rules(document: dict[str, Any], path: str, value: object) -> None:
         ("rules.0.advice", "", "invalid advice"),
         ("rules.0.advice", 3, "invalid advice"),
         ("rules.0.actions", ["restart"], "invalid actions"),
-        ("rules.14.when", {"state": ["running"]}, "last rule must have no condition"),
+        ("rules.15.when", {"state": ["running"]}, "last rule must have no condition"),
         ("without_state", {}, "without_state needs"),
         ("without_state.missing", "x", "invalid without_state"),
     ],
