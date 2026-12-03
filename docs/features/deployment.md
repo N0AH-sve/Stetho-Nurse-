@@ -25,12 +25,15 @@ Automatic actions stay off. They need STETHO's decision logic, which is not writ
   to accept the stack on the Hermes in use, phase by phase, starting read-only. The person who
   installs runs every command; development and automated tests still use made-up data only.
 - **Container user.** STETHO runs as the root user **of its container**, with every capability
-  dropped. With rootless Docker, that user is the account that owns Docker on the server, not
-  the root of the server. Without capabilities it reads only the files that this user owns or
-  that anyone may read. On the installation checked on 2026-12-03, `cron/jobs.json` and the
-  ticker markers belong to the root of the Hermes container, mode `0600`, so a non-root user
-  could not read them; see [file access](../hermes/permissions.md#owners-seen-on-an-installation).
-  `state.db` belongs to the `hermes` user and is not read before the sessions module.
+  dropped but `DAC_READ_SEARCH`. With rootless Docker, that user is the account that owns Docker
+  on the server, not the root of the server. On the installation checked on 2026-12-03,
+  `cron/jobs.json` and the ticker markers belong to the root of the Hermes container, while the
+  cron files of a profile and `state.db` belong to its `hermes` user, all with mode `0600`; see
+  [file access](../hermes/permissions.md#owners-seen-on-an-installation). `DAC_READ_SEARCH`
+  lets STETHO read files whatever their owner, within the user namespace of rootless Docker:
+  only files owned by the account that owns Docker or by its subordinate IDs, which covers
+  every Hermes file. It gives no right to write, and the mount stays read-only. Decided on
+  2026-12-03, after the profile cron files proved unreadable without it.
   **This needs rootless Docker, the same daemon as Hermes:** only then are the root of the
   Hermes container and the root of the STETHO container the same unprivileged account. With
   Docker run by the root of the server, the root of the container is that root, and the choice
@@ -38,9 +41,9 @@ Automatic actions stay off. They need STETHO's decision logic, which is not writ
 - **Whole data folder, read-only: accepted risk.** Hermes replaces `gateway_state.json` and
   `cron/jobs.json` by renaming a new file over the old one. A Docker mount of one file keeps the
   old one, so the folder itself is mounted, read-only. **STETHO can then read every file of the
-  folder that its user owns or that anyone may read**, which may include Hermes's own `.env`
-  and `auth.json`, depending on their modes, and secrets that other tools left there. Accepted on 2026-12-03. STETHO reads only the fields it needs and
-  never shows the content of a file. See [security](security.md#decisions).
+  folder**, with the capability above, Hermes's own `.env` and `auth.json` and secrets that
+  other tools left there included. Accepted on 2026-12-03. STETHO reads only the fields it
+  needs and never shows the content of a file. See [security](security.md#decisions).
 - **Read-only mount, proven before use.** The Hermes data is mounted read-only, and an
   acceptance check proves it. Opened with `mode=ro` on a folder it may write, SQLite could
   create or change the `-wal` and `-shm` files of Hermes.
@@ -125,13 +128,13 @@ proxy must always replace that header, see [who asks](api.md#who-asks).
 | `docker compose ps` | `stetho` is `healthy` |
 | The log at startup | No error; a notice that no webhook is set |
 | `docker compose exec stetho id` | `uid=0(root)` |
-| `docker inspect stetho-nurse-stetho-1 --format '{{.HostConfig.CapDrop}} {{.HostConfig.ReadonlyRootfs}}'` | `[ALL] true` |
+| `docker inspect stetho-nurse-stetho-1 --format '{{.HostConfig.CapDrop}} {{.HostConfig.CapAdd}} {{.HostConfig.ReadonlyRootfs}}'` | `[ALL] [CAP_DAC_READ_SEARCH] true` |
 | `docker inspect stetho-nurse-stetho-1 --format '{{range .Mounts}}{{.Destination}} rw={{.RW}} {{end}}'` | `/hermes rw=false` |
 | From another machine, straight to `<internal address>:8090` with an allowed `Host`, without password | 401 |
 | The page through the proxy, without password | 401 |
 | The page through the proxy, with the password | The gateway, platforms, scheduler, cron jobs and Kanban cards |
 | A card against what Hermes shows | The same state, for example the gateway running |
-| Scheduler and cron job cards | Not `unknown` because a source cannot be read: otherwise the owners differ from those expected |
+| Scheduler and cron job cards | No `source_unreadable` anomaly, profiles included: otherwise the capability is missing |
 | Cards that read SQLite (Kanban, cron incidents) | Not `unknown` with `source_unreadable`: see [to check](#to-check) |
 
 ## Update and removal

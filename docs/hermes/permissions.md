@@ -36,6 +36,7 @@ there. The owners follow who wrote the file:
 | File | Owner in the container | Mode |
 | --- | --- | --- |
 | `cron/jobs.json`, `cron/ticker_*` | root | `0600` |
+| `profiles/<name>/cron/jobs.json` | `hermes` | `0600` |
 | `state.db`, `-wal`, `-shm` | `hermes` | `0600` |
 | `gateway_state.json`, `cron/executions.db` | `hermes` | readable by anyone |
 | `kanban.db` | root | readable by anyone |
@@ -68,9 +69,9 @@ Notes on the options:
 | A small separate process with the Hermes UID that publishes selected data | More code and one more component to review |
 
 Chosen on 2026-12-03 for STETHO: the whole folder, read-only, as the root of a container
-without capabilities, which with rootless Docker is the account that owns Docker. It reads what
-the root of the Hermes container owns, and what anyone may read, but not `state.db`. See
-[deployment](../features/deployment.md#decisions).
+with the capability to read any file, which with rootless Docker is the account that owns
+Docker. Without that capability, the cron files of a profile, owned by `hermes`, could not be
+read. See [deployment](../features/deployment.md#decisions).
 
 ## Consequence 2: `mode=ro` does not always work
 

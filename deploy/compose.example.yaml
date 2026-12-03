@@ -11,10 +11,12 @@ services:
       dockerfile: deploy/stetho/Dockerfile
     image: stetho-nurse/stetho:local
     restart: unless-stopped
-    # Root of the container, without any capability: see "Container user" in deployment.md.
+    # Root of the container, with one capability only, to read every Hermes file: see
+    # "Container user" in deployment.md. The mount stays read-only.
     user: "0:0"
     read_only: true
     cap_drop: [ALL]
+    cap_add: [DAC_READ_SEARCH]
     security_opt: ["no-new-privileges:true"]
     mem_limit: 512m
     # Needs the cpu controller under rootless Docker: see the prerequisites in deployment.md.
