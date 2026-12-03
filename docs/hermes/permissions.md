@@ -50,7 +50,10 @@ Notes on the options:
 | Extra capability to read any file | Reads everything, secrets included |
 | A small separate process with the Hermes UID that publishes selected data | More code and one more component to review |
 
-No option is chosen yet.
+Chosen on 2026-12-03 for STETHO: the whole folder, read-only, as the root of a container
+without capabilities, which with rootless Docker is the account that owns Docker. It reads what
+the root of the Hermes container owns, and what anyone may read, but not `state.db`. See
+[deployment](../features/deployment.md#decisions).
 
 ## Consequence 2: `mode=ro` does not always work
 

@@ -1,0 +1,49 @@
+# Compose project of STETHO, separate from the one of Hermes: removing it leaves Hermes untouched.
+# Copy to deploy/compose.yaml, which is never committed, and change the values marked CHANGE.
+# See docs/features/deployment.md. The applications read files only: no `environment:` here.
+
+name: stetho-nurse
+
+services:
+  stetho:
+    build:
+      context: ..
+      dockerfile: deploy/stetho/Dockerfile
+    image: stetho-nurse/stetho:local
+    restart: unless-stopped
+    # Root of the container, without any capability: see "Container user" in deployment.md.
+    user: "0:0"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    cpus: 1.0
+    pids_limit: 128
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    ports:
+      # CHANGE: 127.0.0.1 when the reverse proxy runs on this machine. When it runs on another
+      # one, the internal address of this machine: auth.password is then mandatory.
+      # The second port must be server.port of stetho.yaml.
+      - "127.0.0.1:8090:8090"
+    volumes:
+      # CHANGE: the data folder of Hermes on this machine. Read-only.
+      - /path/to/hermes/data:/hermes:ro
+      - ../config/stetho.yaml:/config/stetho.yaml:ro
+      - ./data/stetho-state:/state
+      - ./data/prescriptions:/shared/prescriptions
+      - ./data/results:/shared/results:ro
+    healthcheck:
+      # /health needs no password; 127.0.0.1 must stay in server.allowed_hosts.
+      test:
+        - CMD
+        - /app/.venv/bin/python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health', timeout=4)"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }

@@ -39,3 +39,7 @@ CLAUDE.md
 .vscode/
 *.swp
 .DS_Store
+
+# Local deployment: Compose file and runtime folders of an installation
+deploy/compose.yaml
+deploy/data/
