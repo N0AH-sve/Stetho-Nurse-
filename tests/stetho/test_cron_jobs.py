@@ -301,6 +301,9 @@ def test_a_file_that_cannot_be_used_is_never_healthy(
         "text",
         job(id=None),
         job(id="../../etc"),
+        job(id="-abcdef123456"),
+        job(id="ABCDEF123456"),
+        job(id="abc12"),
         job(enabled="yes"),
     ],
 )
@@ -309,6 +312,35 @@ def test_a_job_that_cannot_be_listed_makes_the_card_unknown(tmp_path: Path, bad:
 
     assert result.status is Status.UNKNOWN
     assert [item.id for item in result.items] == [f"default/{OTHER}"]
+
+
+@pytest.mark.parametrize(
+    ("identifier", "actions"),
+    [
+        ("daily-report-of-the-team", ()),
+        ("daily_report", ()),
+        ("a" * 33, ()),
+        ("dailyreport", ("RERUN_JOB", "PAUSE_JOB")),
+    ],
+)
+def test_a_job_made_outside_hermes_is_listed(
+    tmp_path: Path, identifier: str, actions: tuple[str, ...]
+) -> None:
+    item = only(tmp_path, id=identifier, last_status="error", failure_streak=3)
+
+    # The catalogue refuses such a target: no action is offered for it.
+    assert (item.id, item.status, item.actions) == (
+        f"default/{identifier}",
+        Status.CRITICAL,
+        actions,
+    )
+    assert item.target == (identifier if actions else None)
+
+
+def test_a_label_can_name_a_job_made_outside_hermes() -> None:
+    found = config(FIXTURES, cron_jobs={"job_labels": {"daily-report": "Daily report"}})
+
+    assert dict(found.modules.cron_jobs.job_labels) == {"daily-report": "Daily report"}
 
 
 def test_two_jobs_with_one_identifier_are_not_listed(tmp_path: Path) -> None:
