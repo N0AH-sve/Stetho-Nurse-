@@ -69,6 +69,12 @@ WEAKNESSES_THRESHOLDS = (
     "logs_critical_mib",
     "other_dir_warn_mib",
     "other_dir_critical_mib",
+    "restart_loop_warn_starts",
+    "restart_loop_critical_starts",
+    "delivery_backlog_age_minutes",
+    "delivery_backlog_warn_count",
+    "delivery_backlog_critical_count",
+    "delivery_backlog_critical_hours",
 )
 
 

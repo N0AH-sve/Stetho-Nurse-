@@ -439,6 +439,8 @@ weaknesses:
     sessions_dir_size: "Session folder · {profile}"
     logs_size: "Logs · {profile}"
     other_dirs_size: "Folder {folder} · {profile}"
+    restart_loop: "Gateway starts · {profile}"
+    delivery_backlog: "Waiting deliveries · {profile}"
   summary:
     all_fine: "No known weakness found ({count} checks)"
     incomplete: "Some checks could not be made"
@@ -461,6 +463,13 @@ weaknesses:
     partial: "At least {size}: measure cut short"
     at_least: "At least {size}"
     stale: "Not measured lately: the measure is blocked or cannot start"
+    starts: "{count} starts in the last hour"
+    starts_at_least: "At least {count} starts in the last hour"
+    starts_partial: "{count} starts in the last hour, some lines could not be read"
+    no_waiting: "Nothing waits for more than {minutes} min"
+    waiting: "{count} wait for more than {minutes} min, the oldest for {age}"
+    waiting_at_least: "At least {count} wait for more than {minutes} min, the oldest for {age}"
+    waiting_partial: "{text}, some could not be read"
   advice:
     check_access: "Check that STETHO can read the data of Hermes."
     disk: "Find the folder that grew, then free some space on the server, for example with docker system df. When the disk is full, Hermes can no longer save its sessions and jobs."
@@ -474,6 +483,8 @@ weaknesses:
     sessions_dir: "Check that sessions.auto_prune is on in the settings of Hermes, or run hermes sessions prune: it removes these files too."
     logs: "Hermes rotates its own logs, so something else writes here. Find who writes the largest file, then remove it if it is no longer useful."
     other_dir: "Check what the folder holds. Hermes never cleans it. A browser cache can be emptied with Hermes stopped."
+    restart_loop: "Read the last reason for stopping on the gateway card. Do not start it again: find the cause first (settings, disk, memory). The gateway may be stuck in a loop."
+    delivery_backlog: "Check on the platforms card that the platform is connected, then read the last delivery error of the job concerned. Once the platform is back, the deliveries leave by themselves."
 alerts:
   title: "STETHO · Hermes"
   line:

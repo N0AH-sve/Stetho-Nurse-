@@ -68,6 +68,8 @@ def load_rules(overrides: Mapping[str, int] | None = None, path: Path = _RULES_F
         ("sessions_dir_warn_mib", "sessions_dir_critical_mib"),
         ("logs_warn_mib", "logs_critical_mib"),
         ("other_dir_warn_mib", "other_dir_critical_mib"),
+        ("restart_loop_warn_starts", "restart_loop_critical_starts"),
+        ("delivery_backlog_warn_count", "delivery_backlog_critical_count"),
     ):
         if values[warn] > values[critical]:
             raise RulesError(f"weaknesses: {warn} is above {critical}")

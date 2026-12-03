@@ -1,7 +1,10 @@
 """The known weaknesses: thresholds, measures and the card. /proc is a folder written here."""
 
+import json
 import os
+import sqlite3
 from collections.abc import Callable
+from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -12,6 +15,7 @@ import yaml
 from stetho.anomalies import AnomalyCode
 from stetho.config import Config, ConfigError, Language, parse_config
 from stetho.i18n import load_translator
+from stetho.modules.gateway.reader import Starts, read_starts
 from stetho.modules.gateway.rules import RulesError
 from stetho.modules.weaknesses import sensor as weaknesses_sensor
 from stetho.modules.weaknesses.reader import Owner, UnreadableError, read_filesystem, read_memory
@@ -383,6 +387,7 @@ def test_a_file_that_cannot_be_measured_is_unknown_with_an_anomaly(tmp_path: Pat
     assert items(found)["jobs_file_owner/default"][0] is Status.UNKNOWN
     # Everything below the folder is reported, never read as missing.
     assert sorted((a.code, a.source) for a in found.anomalies) == [
+        (AnomalyCode.SOURCE_UNREADABLE, "cron/deliveries.db"),
         (AnomalyCode.SOURCE_UNREADABLE, "cron/deliveries.db-wal"),
         (AnomalyCode.SOURCE_UNREADABLE, "cron/executions.db-wal"),
         (AnomalyCode.SOURCE_UNREADABLE, "cron/jobs.json"),
@@ -669,3 +674,154 @@ def test_each_folder_gets_its_share_of_the_budget(tmp_path: Path) -> None:
     # Without shares, the large folder would use the whole budget.
     assert isinstance(small, Folder)
     assert small.complete
+
+
+# --- Gateway starts -----------------------------------------------------------------------------
+
+
+def exit_log(data: Path, *lines: str) -> None:
+    path = data / "logs" / "gateway-exit-diag.log"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(f"{line}\n" for line in lines))
+
+
+def start(minutes_ago: int) -> str:
+    date = NOW - timedelta(minutes=minutes_ago)
+    return json.dumps({"ts": date.isoformat(), "tag": "gateway.start"})
+
+
+def test_starts_of_the_last_hour_are_counted(tmp_path: Path) -> None:
+    exit_log(tmp_path, start(90), start(50), '{"tag": "gateway.exit_clean", "ts": "x"}', start(5))
+
+    found = read_starts(
+        tmp_path,
+        "default",
+        module="weaknesses",
+        since=NOW - timedelta(hours=1),
+        now=NOW,
+        sleep=lambda _: None,
+    )
+
+    assert found == Starts(2, True, ())
+
+
+def test_a_start_that_cannot_be_read_makes_a_lower_bound(tmp_path: Path) -> None:
+    exit_log(tmp_path, start(5), '{"tag": "gateway.start", "ts": "yesterday"}', "{broken")
+
+    found = read_starts(
+        tmp_path,
+        "default",
+        module="weaknesses",
+        since=NOW - timedelta(hours=1),
+        now=NOW,
+        sleep=lambda _: None,
+    )
+
+    assert found is not None
+    assert (found.count, found.complete) == (1, False)
+    assert {anomaly.code for anomaly in found.anomalies} == {
+        AnomalyCode.PARSE_ERROR,
+        AnomalyCode.IMPLAUSIBLE_VALUE,
+    }
+
+
+def test_no_exit_log_means_no_start_to_count(tmp_path: Path) -> None:
+    assert (
+        read_starts(
+            tmp_path, "default", module="weaknesses", since=NOW, now=NOW, sleep=lambda _: None
+        )
+        is None
+    )
+
+
+@pytest.mark.parametrize(
+    ("starts", "status", "summary"),
+    [
+        (2, Status.OK, "2 starts in the last hour"),
+        (3, Status.WARN, "3 starts in the last hour"),
+        (6, Status.CRITICAL, "6 starts in the last hour"),
+    ],
+)
+def test_a_gateway_that_starts_again_and_again_is_a_problem(
+    tmp_path: Path, starts: int, status: Status, summary: str
+) -> None:
+    data = home(tmp_path)
+    exit_log(data, *(start(minute) for minute in range(starts)))
+
+    assert items(run(tmp_path, data))["restart_loop/default"] == (status, summary)
+
+
+def test_few_starts_with_an_unreadable_line_are_unknown(tmp_path: Path) -> None:
+    data = home(tmp_path)
+    exit_log(data, start(5), "{broken")
+
+    assert items(run(tmp_path, data))["restart_loop/default"][0] is Status.UNKNOWN
+
+
+# --- Waiting deliveries -------------------------------------------------------------------------
+
+
+def deliveries(data: Path, *rows: tuple[str, object]) -> None:
+    path = data / "cron" / "deliveries.db"
+    with closing(sqlite3.connect(path)) as connection:
+        connection.execute(
+            "CREATE TABLE deliveries (execution_id TEXT PRIMARY KEY, job_json TEXT NOT NULL, "
+            "content TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL)"
+        )
+        connection.executemany(
+            "INSERT INTO deliveries VALUES (?, '{\"prompt\": \"secret\"}', 'secret', ?, ?)",
+            [(str(index), status, created) for index, (status, created) in enumerate(rows)],
+        )
+        connection.commit()
+
+
+def ago(minutes: int) -> str:
+    return (NOW - timedelta(minutes=minutes)).isoformat()
+
+
+@pytest.mark.parametrize(
+    ("rows", "status"),
+    [
+        ([("pending", ago(40))] * 4 + [("pending", ago(5))] * 10, Status.OK),
+        ([("pending", ago(40))] * 3 + [("delivering", ago(40))] * 2, Status.WARN),
+        ([("delivered", ago(400))] * 30, Status.OK),
+        ([("pending", ago(40))] * 20, Status.CRITICAL),
+        ([("pending", ago(7 * 60))], Status.CRITICAL),
+    ],
+)
+def test_deliveries_that_wait_too_long_are_a_problem(
+    tmp_path: Path, rows: list[tuple[str, str]], status: Status
+) -> None:
+    data = home(tmp_path)
+    deliveries(data, *rows)
+
+    found, summary = items(run(tmp_path, data))["delivery_backlog/default"]
+
+    assert found is status
+    assert "secret" not in summary
+
+
+def test_the_summary_says_how_long_the_oldest_waits(tmp_path: Path) -> None:
+    data = home(tmp_path)
+    deliveries(data, *[("pending", ago(90))] * 5)
+
+    assert items(run(tmp_path, data))["delivery_backlog/default"] == (
+        Status.WARN,
+        "5 wait for more than 30 min, the oldest for 1 h",
+    )
+
+
+def test_a_date_that_cannot_be_read_is_an_anomaly(tmp_path: Path) -> None:
+    data = home(tmp_path)
+    deliveries(data, ("pending", "soon"))
+
+    found = run(tmp_path, data)
+
+    assert items(found)["delivery_backlog/default"][0] is Status.UNKNOWN
+    assert (AnomalyCode.IMPLAUSIBLE_VALUE, "cron/deliveries.db") in {
+        (anomaly.code, anomaly.source) for anomaly in found.anomalies
+    }
+
+
+def test_without_a_delivery_queue_there_is_nothing_to_check(tmp_path: Path) -> None:
+    assert "delivery_backlog/default" not in items(run(tmp_path))

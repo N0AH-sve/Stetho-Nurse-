@@ -21,6 +21,7 @@ EXIT_LOG = "logs/gateway-exit-diag.log"
 ROOT_PROFILE = "default"
 _PROFILES_DIR = "profiles"
 _UNCLEAN_TAG = "gateway.previous_unclean_exit"
+_START_TAG = "gateway.start"
 _ADAPTER_FILE = Path(__file__).parent / "adapters" / "hermes-0.21.yaml"
 _MAX_STATE_BYTES = 1024 * 1024
 _MAX_LOG_BYTES = 256 * 1024
@@ -311,6 +312,72 @@ def _read_unclean_stop(
         )
         return None, anomalies
     return UncleanStop(date, event.get("suspected_oom") is True), anomalies
+
+
+def _parse_starts(content: bytes) -> tuple[list[object], bool]:
+    """The `ts` of each start event, and whether a complete line could not be read."""
+    lines = content.split(b"\n")[:-1]  # the last part may be a line still being written
+    stamps: list[object] = []
+    broken = False
+    for line in lines:
+        if not line.strip():
+            continue
+        try:
+            event = _parse_object(line)
+        except InvalidContentError:
+            broken = True
+            continue
+        if event.get("tag") == _START_TAG:
+            stamps.append(event.get("ts"))
+    return stamps, broken
+
+
+@dataclass(frozen=True)
+class Starts:
+    """The gateway starts of one profile since a date. `count` is None when the log cannot be
+    read, and a lower bound when `complete` is False: a line or a date could not be read."""
+
+    count: int | None
+    complete: bool
+    anomalies: tuple[Anomaly, ...]
+
+
+def read_starts(  # noqa: PLR0913  # all keyword-only, named at each call
+    data_dir: Path, profile: str, *, module: str, since: datetime, now: datetime, sleep: Sleep
+) -> Starts | None:
+    """How many times the gateway of a profile started since a date, from the end of its exit
+    log. None without a log: the gateway never started there."""
+    source = f"{home_prefix(profile)}{EXIT_LOG}"
+    result = read_source(
+        data_dir / source, _parse_starts, max_bytes=_MAX_LOG_BYTES, sleep=sleep, tail=True
+    )
+    if isinstance(result, SourceFailure):
+        if result.code is AnomalyCode.SOURCE_MISSING:
+            return None
+        anomaly = Anomaly(code=result.code, module=module, source=source, reason=result.reason)
+        return Starts(None, False, (anomaly,))
+    stamps, broken = result
+    anomalies = []
+    if broken:
+        anomalies.append(Anomaly(code=AnomalyCode.PARSE_ERROR, module=module, source=source))
+    count = 0
+    for stamp in stamps:
+        date = _date_from_text(stamp)
+        if date is None or not _plausible(date, now):
+            anomalies.append(
+                Anomaly(
+                    code=AnomalyCode.IMPLAUSIBLE_VALUE,
+                    module=module,
+                    source=source,
+                    field="ts",
+                    received=received_value(stamp),
+                )
+            )
+            continue
+        if date >= since:
+            count += 1
+    # A line or a date that cannot be read may be a start of the period.
+    return Starts(count, not anomalies, tuple(anomalies))
 
 
 @dataclass(frozen=True)

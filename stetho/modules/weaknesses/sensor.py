@@ -2,14 +2,17 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from functools import partial
 from pathlib import Path
 
 from stetho.anomalies import Anomaly
 from stetho.config import Config
+from stetho.databases import DATABASE_SHARE, Waits
+from stetho.durations import duration_text
 from stetho.i18n import Translator
-from stetho.modules.gateway.reader import ProfileReader, home_prefix
+from stetho.modules.gateway.reader import ProfileReader, home_prefix, read_starts
+from stetho.modules.weaknesses.deliveries import read_waiting
 from stetho.modules.weaknesses.reader import (
     DATABASES,
     MODULE,
@@ -36,6 +39,7 @@ _PROC = Path("/proc")
 _STATE_DB = "state.db"
 _LEDGER = "skills/.curator_ledger.jsonl"
 _BACKUPS = "skills/.curator_backups"
+_RESTART_PERIOD = timedelta(hours=1)
 # The folders measured in each profile: check, folder, and the start of its thresholds.
 _FOLDERS = (
     ("cron_output_size", "cron/output", "cron_output"),
@@ -101,9 +105,10 @@ class WeaknessesSensor:
     def _profile(self, profile: str) -> str:
         return self._config.hermes.profile_labels.get(profile, profile)
 
-    def read(self, now: datetime, sleep: Sleep) -> SensorOutcome:  # noqa: ARG002  # nothing is read twice
+    def read(self, now: datetime, sleep: Sleep) -> SensorOutcome:
         anomalies: list[Anomaly] = []
         checks: list[_Check] = []
+        waits = Waits(sleep, self._config.probe.sensor_timeout_seconds * DATABASE_SHARE)
 
         def measure(name: str, label: str, take: Callable[[], _Found | None]) -> None:
             try:
@@ -143,6 +148,18 @@ class WeaknessesSensor:
                 f"jobs_file_owner/{profile}",
                 self._text("check.jobs_file_owner", profile=name),
                 partial(self._owner, data_dir, prefix),
+            )
+        for profile, _ in profiles:
+            name = self._profile(profile)
+            measure(
+                f"restart_loop/{profile}",
+                self._text("check.restart_loop", profile=name),
+                partial(self._restarts, profile, now, sleep, anomalies),
+            )
+            measure(
+                f"delivery_backlog/{profile}",
+                self._text("check.delivery_backlog", profile=name),
+                partial(self._deliveries, profile, now, waits, anomalies),
             )
         folders = self._folders([profile for profile, _ in profiles])
         scan = self._scanner.results([target for target, _, _ in folders], now)
@@ -249,6 +266,75 @@ class WeaknessesSensor:
             status, summary = Status.OK, self._text("summary.owner_same", owner=owner.file_uid)
         advice = None if status is Status.OK else self._text("advice.owner")
         return status, summary, advice
+
+    def _restarts(
+        self, profile: str, now: datetime, sleep: Sleep, anomalies: list[Anomaly]
+    ) -> _Found | None:
+        starts = read_starts(
+            self._config.hermes.data_dir,
+            profile,
+            module=MODULE,
+            since=now - _RESTART_PERIOD,
+            now=now,
+            sleep=sleep,
+        )
+        if starts is None:
+            return None  # no exit log: the gateway never started there
+        anomalies.extend(starts.anomalies)
+        if starts.count is None:
+            raise UnreadableError  # its anomaly is already counted
+        count = starts.count
+        status = Status.OK
+        if count >= self._rules.thresholds["restart_loop_critical_starts"]:
+            status = Status.CRITICAL
+        elif count >= self._rules.thresholds["restart_loop_warn_starts"]:
+            status = Status.WARN
+        if not starts.complete:
+            if status is Status.OK:
+                return Status.UNKNOWN, self._text("summary.starts_partial", count=count), None
+            return (
+                status,
+                self._text("summary.starts_at_least", count=count),
+                self._text("advice.restart_loop"),
+            )
+        text = self._text("summary.starts", count=count)
+        return status, text, None if status is Status.OK else self._text("advice.restart_loop")
+
+    def _deliveries(
+        self, profile: str, now: datetime, waits: Waits, anomalies: list[Anomaly]
+    ) -> _Found | None:
+        rules = self._rules.thresholds
+        minutes = rules["delivery_backlog_age_minutes"]
+        found = read_waiting(
+            self._config.hermes.data_dir,
+            home_prefix(profile),
+            before=now - timedelta(minutes=minutes),
+            now=now,
+            waits=waits,
+        )
+        if found is None:
+            return None  # Hermes creates the queue on first use
+        if isinstance(found, Anomaly):
+            raise UnreadableError(found)
+        if found.anomaly is not None:
+            anomalies.append(found.anomaly)
+        status = Status.OK
+        too_old = found.oldest is not None and now - found.oldest > timedelta(
+            hours=rules["delivery_backlog_critical_hours"]
+        )
+        if found.count >= rules["delivery_backlog_critical_count"] or too_old:
+            status = Status.CRITICAL
+        elif found.count >= rules["delivery_backlog_warn_count"]:
+            status = Status.WARN
+        if found.count == 0 or found.oldest is None:
+            text = self._text("summary.no_waiting", minutes=minutes)
+        else:
+            key = "summary.waiting" if found.complete else "summary.waiting_at_least"
+            age = duration_text(now - found.oldest, self._translator)
+            text = self._text(key, count=found.count, minutes=minutes, age=age)
+        if not found.complete and status is Status.OK:
+            return Status.UNKNOWN, self._text("summary.waiting_partial", text=text), None
+        return status, text, None if status is Status.OK else self._text("advice.delivery_backlog")
 
     def _folder(self, found: Measure, threshold: str, target: Target) -> _Found | None:
         ledger = None

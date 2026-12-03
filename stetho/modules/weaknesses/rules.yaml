@@ -41,6 +41,15 @@ thresholds:
   # Each folder of other_dirs, in each profile (STETHO).
   other_dir_warn_mib: 2048
   other_dir_critical_mib: 10240
+  # Starts of the gateway of each profile in the last hour (STETHO).
+  restart_loop_warn_starts: 3
+  restart_loop_critical_starts: 6
+  # Deliveries of each profile that wait for more than delivery_backlog_age_minutes, or for
+  # more than delivery_backlog_critical_hours for the oldest (STETHO).
+  delivery_backlog_age_minutes: 30
+  delivery_backlog_warn_count: 5
+  delivery_backlog_critical_count: 20
+  delivery_backlog_critical_hours: 6
 
 # How often the folders above are measured, and the most time one measure may take. A measure
 # cut short shows what it found as a lower bound.

@@ -1,8 +1,7 @@
 # Known weaknesses
 
-> Status: disk, memory, file system, session databases, journals, owner of the job file and
-> folder sizes implemented, from made-up folders. **Never tried on a real installation.**
-> `restart_loop`, `delivery_backlog` and the 7-day history come in the next changes. The
+> Status: all checks of the specification implemented, from made-up files. **Never tried on a
+> real installation.** The 7-day history comes in the next change. The
 > "Weaknesses" tab and `GET /api/v1/weaknesses` of the specification come with the history;
 > until then the measures are on the card and in `GET /api/v1/sensors/weaknesses`.
 
@@ -13,9 +12,11 @@ Nothing is written and no action is offered: the card only says what to check.
 
 ## Measures
 
-`stetho/modules/weaknesses/reader.py` takes every measure. **No file of Hermes is opened:** files
-are measured with `lstat`, the disk with `statvfs`, and folders are listed. Only `/proc/meminfo`
-and `/proc/mounts` are read, at most 1 MiB each.
+The readers of `stetho/modules/weaknesses/` take the measures. Files are measured with `lstat`,
+the disk with `statvfs`, and folders are listed. Only `/proc/meminfo` and `/proc/mounts` (at most
+1 MiB each), the end of `logs/gateway-exit-diag.log` (256 KiB, read by the
+[gateway](gateway.md) reader) and `cron/deliveries.db` are read. In the database, only `status`
+and `created_at` are selected, never `content` nor `job_json`, read-only like every database.
 
 | Check | Item | Measure |
 | --- | --- | --- |
@@ -29,6 +30,8 @@ and `/proc/mounts` are read, at most 1 MiB each.
 | `skills_backups_size` | One per profile | Size of `skills/.curator_backups/` plus `skills/.curator_ledger.jsonl` |
 | `sessions_dir_size` | One per profile | Size of `sessions/` |
 | `logs_size` | One per profile | Size of `logs/`, and its largest file |
+| `restart_loop` | One per profile | `gateway.start` events of the exit log in the last hour |
+| `delivery_backlog` | One per profile | Deliveries `pending` or `delivering` for more than 30 minutes, and the oldest |
 | `other_dirs_size` | One per profile and folder | Size of each folder of `other_dirs` in `rules.yaml`: `browser-profile/` and `plugin-data/` |
 
 - The profiles are those of the [gateway](gateway.md), found by their `state.db`.
@@ -55,6 +58,9 @@ and `/proc/mounts` are read, at most 1 MiB each.
   {size}" when it already passes a threshold, else `unknown`, never `ok`. A part below the folder
   that cannot be listed gives no anomaly; the folder itself does.
 - The skills journal counts without the snapshot folder: it grows by itself.
+- Without an exit log or a delivery queue, there is no item. A start line or a delivery date that
+  cannot be read gives an anomaly and makes the count a lower bound, `unknown` under the
+  thresholds. At most 1,000 waiting deliveries are read, the oldest first.
 - A job folder is named only if it looks like a job identifier, a log file only if its name is
   plain. Otherwise the text says "one job" or names no file.
 - **Limit:** on a network disk that stops answering, a measure can block. The time limit of each
@@ -79,6 +85,8 @@ name or an inconsistent pair stops STETHO at start.
 | `sessions/` | More than 2 GiB | More than 10 GiB |
 | `logs/` | More than 500 MiB | More than 2 GiB |
 | Other folders | More than 2 GiB | More than 10 GiB |
+| Gateway starts in 1 hour | 3 or more | 6 or more |
+| Deliveries waiting over 30 min | 5 or more | 20 or more, or the oldest waits over 6 h |
 
 ## The card
 
@@ -107,6 +115,12 @@ name or an inconsistent pair stops STETHO at start.
 - **One log file named** (2026-12-03). The specification lists the 5 largest files of `logs/`.
   The card names only the largest direct file, and only when the folder is too large; the list
   comes with the tab.
+- **Starts from the exit log only** (2026-12-03). The specification also names
+  `state/gateway.lifecycle.json`, which holds only the current life: it adds no count.
+- **20 waiting deliveries** (2026-12-03): counted, like the warning, among those that wait for
+  more than 30 minutes, as the text of the specification says.
+- **NURSE and `restart_loop`.** The specification has NURSE refuse an automatic restart while this
+  check warns. It comes with the automatic actions of STETHO.
 - **No Kanban workspace yet** (2026-12-03). The specification lists them with the other folders,
   but where Hermes keeps them is not described in [Hermes data](../hermes/README.md). A line in
   `other_dirs` adds them once known.

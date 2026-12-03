@@ -439,6 +439,8 @@ weaknesses:
     sessions_dir_size: "Carpeta de sesiones · {profile}"
     logs_size: "Logs · {profile}"
     other_dirs_size: "Carpeta {folder} · {profile}"
+    restart_loop: "Arranques del gateway · {profile}"
+    delivery_backlog: "Entregas en espera · {profile}"
   summary:
     all_fine: "No se ha detectado ningún punto débil ({count} comprobaciones)"
     incomplete: "Algunas comprobaciones no se han podido hacer"
@@ -461,6 +463,13 @@ weaknesses:
     partial: "Al menos {size}: medida interrumpida"
     at_least: "Al menos {size}"
     stale: "Sin medir últimamente: la medida está bloqueada o no puede empezar"
+    starts: "{count} arranques en la última hora"
+    starts_at_least: "Al menos {count} arranques en la última hora"
+    starts_partial: "{count} arranques en la última hora, algunas líneas no se pueden leer"
+    no_waiting: "Nada espera desde hace más de {minutes} min"
+    waiting: "{count} esperan desde hace más de {minutes} min, la más antigua desde hace {age}"
+    waiting_at_least: "Al menos {count} esperan desde hace más de {minutes} min, la más antigua desde hace {age}"
+    waiting_partial: "{text}, algunas no se pueden leer"
   advice:
     check_access: "Comprueba que STETHO puede leer los datos de Hermes."
     disk: "Busca la carpeta que ha crecido y libera espacio en el servidor, por ejemplo con docker system df. Con el disco lleno, Hermes ya no puede guardar sus sesiones ni sus tareas."
@@ -474,6 +483,8 @@ weaknesses:
     sessions_dir: "Comprueba que sessions.auto_prune está activo en la configuración de Hermes, o ejecuta hermes sessions prune: también borra estos archivos."
     logs: "Hermes rota sus propios logs: otra cosa escribe aquí. Busca quién escribe el archivo más grande y bórralo si ya no sirve."
     other_dir: "Revisa qué contiene la carpeta. Hermes nunca la limpia. Una caché de navegador se puede vaciar con Hermes parado."
+    restart_loop: "Lee el último motivo de parada en la tarjeta del gateway. No lo vuelvas a arrancar todavía: busca primero la causa (configuración, disco, memoria). El gateway puede estar atascado en un bucle."
+    delivery_backlog: "Comprueba en la tarjeta de plataformas que la plataforma está conectada y lee el último error de entrega de la tarea afectada. Cuando vuelva la plataforma, las entregas salen solas."
 alerts:
   title: "STETHO · Hermes"
   line:
