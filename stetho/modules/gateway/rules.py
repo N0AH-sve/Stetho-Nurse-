@@ -19,6 +19,8 @@ _CONDITIONS = frozenset(
 _WITHOUT_STATE = ("missing", "missing_too_long", "unusable")
 # The advices that tell to start or to restart something.
 _STARTING_ADVICE = frozenset({"start_again", "fix_then_start", "check_container"})
+# Asks to record the intent of a running gateway: it does not start anything again.
+_RECORD_INTENT = "record_intent"
 
 
 class RulesError(Exception):
@@ -196,7 +198,7 @@ def evaluate(
     # A repair must never work against the operator, nor rely on an intent STETHO cannot read.
     if state.desired_state == "stopped" or state.desired_state_unrecognised:
         verdict = replace(verdict, actions=())
-    if state.desired_state == "stopped" and verdict.advice is not None:
+    if state.desired_state == "stopped" and verdict.advice not in (None, _RECORD_INTENT):
         # Never advise to start again what the operator stopped.
         verdict = replace(verdict, advice="deliberate_stop")
     if state.desired_state_unrecognised and verdict.advice in _STARTING_ADVICE:

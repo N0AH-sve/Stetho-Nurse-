@@ -93,10 +93,16 @@ the time since `updated_at`; "more than" is strict.
 | 10 | No usable date | `unknown` | None |
 | 11 | `degraded` | `warn` | `RESTART_GATEWAY` |
 | 12 | `starting` or `draining` | `warn` | None |
-| 13 | `running` | `ok` | None |
-| 14 | Unknown state | `warn` | None |
+| 13 | `running` with `desired_state: stopped` | `warn` | None |
+| 14 | `running` | `ok` | None |
+| 15 | Unknown state | `warn` | None |
 
 Rules 1 to 4 ignore the age, so that a stopped gateway is not announced as not answering.
+
+Rule 13: the image starts a gateway on boot only if its recorded intent is `running`, so this
+gateway would stay down after a restart of the container. The advice is to run
+`hermes gateway start` as the `hermes` user, which records the intent. Seen on a real
+installation on 2026-12-03.
 
 Without a usable state file:
 
@@ -109,7 +115,9 @@ Without a usable state file:
 Two protections are in the code, so that no change of the rules can lift them:
 
 - **Intent.** No action is offered, in any state, when `desired_state` is `stopped` or holds a
-  value STETHO does not know. When it is absent, actions stay offered.
+  value STETHO does not know. When it is absent, actions stay offered. With `stopped`, an advice
+  becomes "start again only if the stop is no longer wanted", except the one of rule 13, which
+  starts nothing.
 - **Unknown value.** With an `unexpected_value` anomaly, the status is at least `warn`.
 
 `RESTART_GATEWAY` may do nothing on a stopped gateway: to be settled with NURSE.

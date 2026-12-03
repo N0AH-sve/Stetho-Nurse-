@@ -46,6 +46,7 @@ gateway:
   summary:
     online: "En línea · última señal de vida hace {age}"
     online_unknown_value: "En línea, pero STETHO no conoce uno de los valores indicados"
+    online_recorded_stopped: "En línea, pero Hermes lo registra como detenido: no volvería a arrancar tras un reinicio del contenedor"
     deliberate_stop: "Hermes se ha detenido a propósito"
     stopped: "Hermes está detenido"
     startup_failed: "Hermes no ha podido arrancar"
@@ -80,6 +81,7 @@ gateway:
     check_version_and_access: "Comprueba la versión de Hermes y que STETHO puede leer sus datos."
     check_profile_list: "Revisa la lista de perfiles en los ajustes de STETHO."
     check_intent: "Comprueba la versión de Hermes y si esta parada era intencionada, y lee los registros."
+    record_intent: "Ejecuta «hermes gateway start» en el contenedor de Hermes, como usuario hermes, para que Hermes registre que el gateway debe funcionar."
     check_profile_names: "Revisa los nombres de las carpetas en la carpeta de perfiles de Hermes: uno no puede ser un nombre de perfil."
     restarts_all: "Reiniciar el contenedor interrumpe todos los gateways, incluidos los que funcionan."
     of_profile: "Perfil {name}: {advice}"

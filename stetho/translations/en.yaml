@@ -46,6 +46,7 @@ gateway:
   summary:
     online: "Online · last sign of life {age} ago"
     online_unknown_value: "Online, but STETHO does not know one of the reported values"
+    online_recorded_stopped: "Online, but Hermes records it as stopped: it would not start again after a restart of the container"
     deliberate_stop: "Hermes was stopped on purpose"
     stopped: "Hermes is stopped"
     startup_failed: "Hermes could not start"
@@ -80,6 +81,7 @@ gateway:
     check_version_and_access: "Check the version of Hermes and that STETHO can read its data."
     check_profile_list: "Check the list of profiles in the STETHO settings."
     check_intent: "Check the version of Hermes and whether this stop was intended, then read the logs."
+    record_intent: "As the hermes user, run \"hermes gateway start\" in the Hermes container, so that Hermes records that the gateway should run."
     check_profile_names: "Check the names of the folders in the Hermes profiles folder: one cannot be a profile name."
     restarts_all: "Restarting the container interrupts every gateway, including those that work."
     of_profile: "Profile {name}: {advice}"

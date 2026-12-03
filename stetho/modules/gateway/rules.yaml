@@ -92,6 +92,13 @@ rules:
     status: warn
     summary: draining
     advice: wait
+  # Running, while Hermes records that it should not: it would stay down after a restart of
+  # the container.
+  - id: running_recorded_stopped
+    when: { state: [running], desired_state: stopped }
+    status: warn
+    summary: online_recorded_stopped
+    advice: record_intent
   - id: running
     when: { state: [running] }
     status: ok
