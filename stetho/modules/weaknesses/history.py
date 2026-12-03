@@ -9,7 +9,7 @@ import json
 import logging
 import os
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -36,7 +36,8 @@ def _points(value: object) -> list[Point]:
         if not isinstance(moment, str) or not isinstance(size, int) or isinstance(size, bool):
             raise TypeError
         points.append(Point(datetime.fromisoformat(moment), size))
-    return points
+    # Written by STETHO in order, but the order is what `record` relies on.
+    return sorted(points, key=lambda point: point.at)
 
 
 def _parse(document: object) -> dict[str, list[Point]]:
@@ -71,8 +72,12 @@ class History:
             )
             return {}
 
-    def record(self, sizes: Mapping[str, int], now: datetime) -> Mapping[str, tuple[Point, ...]]:
-        """Add the sizes measured now, at most one point per hour, and give each history."""
+    def record(
+        self, sizes: Mapping[str, int], now: datetime, current: Iterable[str] = ()
+    ) -> Mapping[str, tuple[Point, ...]]:
+        """Add the sizes measured now, at most one point per hour, and give the history of each
+        current item, measured now or not: a measure cut short keeps its past points."""
+        wanted = set(sizes) | set(current)
         changed = False
         for key, size in sizes.items():
             points = [point for point in self._items.get(key, []) if now - KEEP <= point.at <= now]
@@ -82,15 +87,19 @@ class History:
             self._items[key] = points
         # The items no longer measured are forgotten when their last point is too old.
         for key in list(self._items):
-            if key not in sizes and not any(now - point.at <= KEEP for point in self._items[key]):
+            if key not in wanted and not any(now - point.at <= KEEP for point in self._items[key]):
                 del self._items[key]
                 changed = True
         if len(self._items) > _MAX_ITEMS:
-            for key in sorted(self._items, key=lambda name: name not in sizes)[_MAX_ITEMS:]:
+            for key in sorted(self._items, key=lambda name: name not in wanted)[_MAX_ITEMS:]:
                 del self._items[key]
         if changed:
             self._save()
-        return {key: tuple(points) for key, points in self._items.items() if key in sizes}
+        return {
+            key: tuple(point for point in points if now - KEEP <= point.at <= now)
+            for key, points in self._items.items()
+            if key in wanted
+        }
 
     def _save(self) -> None:
         document = {

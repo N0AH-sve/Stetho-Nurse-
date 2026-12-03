@@ -470,13 +470,20 @@ components:
 
     WeaknessList:
       type: object
-      required: [checked_at, stale, checks]
+      required: [checked_at, stale, status, assessed, summary, checks]
       additionalProperties: false
       properties:
         checked_at:
           description: Time of the latest reading of the module, or null without one.
           oneOf: [{ $ref: "#/components/schemas/Timestamp" }, { type: "null" }]
         stale: { type: boolean }
+        status:
+          description: The status of the module, or null without it. A failed reading is unknown, with no check.
+          oneOf: [{ $ref: "#/components/schemas/Status" }, { type: "null" }]
+        assessed: { type: [boolean, "null"] }
+        summary:
+          description: The sentence of the card of the module, or null without it.
+          type: [string, "null"]
         checks:
           type: array
           items: { $ref: "#/components/schemas/WeaknessCheck" }

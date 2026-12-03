@@ -36,7 +36,7 @@ function showTab(name) {
   if (!links.some((link) => link.dataset.tab === name)) name = links[0]?.dataset.tab ?? null;
   tab = name;
   links.forEach((link) => {
-    if (link.dataset.tab === name) link.setAttribute("aria-current", "page");
+    if (link.dataset.tab === name) link.setAttribute("aria-current", "true");
     else link.removeAttribute("aria-current");
   });
   document.querySelectorAll("[data-panel]").forEach((panel) => {
@@ -78,6 +78,7 @@ function focusedControl() {
   const action = element?.dataset?.focus;
   if (action) return `button[data-focus="${CSS.escape(action)}"]`;
   if (element?.dataset?.scroll) return `[data-scroll="${CSS.escape(element.dataset.scroll)}"]`;
+  if (element?.dataset?.tab) return `nav.tabs a[data-tab="${CSS.escape(element.dataset.tab)}"]`;
   if (element?.dataset?.sort) return `button[data-sort="${element.dataset.sort}"]`;
   const key = element?.tagName === "SUMMARY" ? element.parentElement.dataset.key : undefined;
   return key ? `details[data-key="${CSS.escape(key)}"] > summary` : null;

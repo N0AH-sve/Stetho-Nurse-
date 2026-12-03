@@ -70,6 +70,26 @@ def test_items_no_longer_measured_are_forgotten_after_7_days(tmp_path: Path) -> 
     assert set(saved["items"]) == {"a"}
 
 
+def test_an_incomplete_measure_keeps_its_past_points(tmp_path: Path) -> None:
+    history = History(tmp_path / "history.json")
+    history.record({"a": 1}, NOW)
+
+    found = history.record({}, NOW + timedelta(hours=2), ["a"])
+
+    assert [point.value for point in found["a"]] == [1]
+
+
+def test_points_are_read_in_order(tmp_path: Path) -> None:
+    later, earlier = (NOW + timedelta(hours=1)).isoformat(), NOW.isoformat()
+    (tmp_path / "history.json").write_text(
+        json.dumps({"version": 1, "items": {"a": [[later, 2], [earlier, 1]]}})
+    )
+
+    found = History(tmp_path / "history.json").record({"a": 3}, NOW + timedelta(hours=2))
+
+    assert [point.value for point in found["a"]] == [1, 2, 3]
+
+
 def test_a_history_that_cannot_be_saved_is_still_given(tmp_path: Path) -> None:
     history = History(tmp_path / "missing" / "history.json")
 
@@ -164,7 +184,51 @@ def test_the_route_gives_every_check_with_its_history() -> None:
 def test_the_route_is_empty_before_the_first_reading() -> None:
     found = conforming(Api(config()), "/api/v1/weaknesses")
 
-    assert found == {"checked_at": None, "stale": False, "checks": []}
+    assert found == {
+        "checked_at": None,
+        "stale": False,
+        "status": None,
+        "assessed": None,
+        "summary": None,
+        "checks": [],
+    }
+
+
+def failed() -> ProbeReport:
+    sensor = result("weaknesses", Status.UNKNOWN, summary="The reading did not end in time")
+    return ProbeReport(Status.UNKNOWN, NOW, (sensor,), ())
+
+
+def test_a_failed_reading_is_not_an_empty_one_on_the_route() -> None:
+    api = Api(config())
+    api.store.publish(failed())
+
+    found = conforming(api, "/api/v1/weaknesses")
+
+    assert (found["status"], found["summary"], found["checks"]) == (
+        "unknown",
+        "The reading did not end in time",
+        [],
+    )
+
+
+def test_a_failed_reading_is_not_an_empty_one_on_the_tab() -> None:
+    page = page_of(published(failed()))
+
+    tab = page[page.index('id="tab-weaknesses"') :]
+    assert "The reading did not end in time" in tab
+    assert "Nothing measured yet." not in tab
+
+
+def test_a_stale_report_keeps_the_last_measures_on_the_route() -> None:
+    api = Api(config())
+    api.store.publish(report(measured()))
+    api.time.seconds += 10**6
+
+    found = conforming(api, "/api/v1/weaknesses")
+
+    assert found["stale"] is True
+    assert found["checks"][0]["value"] == 3 * GIB
 
 
 def test_the_route_needs_the_password() -> None:

@@ -99,7 +99,7 @@ class Page:
     pinned: Mapping[str, tuple[Item, ...]]
     folded: Mapping[str, tuple[Item, ...]]
     log: tuple[LogRow, ...] | None  # None: the log cannot be read, which is not an empty one
-    weaknesses: tuple[weaknesses.Row, ...] | None  # None: the module is off
+    weaknesses: weaknesses.Tab | None  # None: the module is off
 
 
 def _offers(
@@ -286,5 +286,5 @@ def build_page(
         pinned={sensor.id: tuple(_failing(sensor)) for sensor in current.sensors},
         folded={sensor.id: _calm(sensor) for sensor in current.sensors},
         log=_log(nurse, translator, now, zone),
-        weaknesses=weaknesses.rows(weaknesses.find(current.sensors), translator),
+        weaknesses=weaknesses.tab(weaknesses.find(current.sensors), translator),
     )

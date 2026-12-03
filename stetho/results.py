@@ -120,8 +120,8 @@ class Measure:
         if not SENSOR_ID.fullmatch(self.check):
             raise ValueError("invalid check")
         _require_text(self.why, "why")
-        if (self.value is None) != (self.unit is None) and self.value is not None:
-            raise ValueError("a value needs its unit")
+        if (self.value is None) != (self.unit is None):
+            raise ValueError("a value goes with its unit")
 
 
 @dataclass(frozen=True, kw_only=True)

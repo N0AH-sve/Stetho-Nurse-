@@ -65,7 +65,8 @@ web server is given all its settings, so that it reads no environment variable.
 - **Modules.** All seven modules are listed, each with `enabled`.
 - **Alert channel.** Only `discord` is accepted for now. Its webhook is empty, or the address that
   Discord gives; anything else stops STETHO, without being quoted. STETHO writes
-  `stetho-alerts.json` in `paths.state_dir`: see the [alerts](alerts.md#state).
+  `stetho-alerts.json` in `paths.state_dir`: see the [alerts](alerts.md#state). It also writes
+  `weaknesses-history.json` there: see the [known weaknesses](weaknesses.md#history).
 
 ## Errors at startup
 

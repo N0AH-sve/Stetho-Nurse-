@@ -55,6 +55,8 @@ _HISTORY = frozenset(
     }
 )
 _GLOBAL = frozenset({"disk_pressure", "memory_pressure", "network_filesystem"})
+# Folders with a second rule besides their size.
+_COMPOUND = frozenset({"cron_output", "skills_backups"})
 # The folders measured in each profile: check, folder, and the start of its thresholds.
 _FOLDERS = (
     ("cron_output_size", "cron/output", "cron_output"),
@@ -212,7 +214,7 @@ class WeaknessesSensor:
             and check.value is not None
             and check.value.complete
         }
-        histories = self._history.record(sizes, now)
+        histories = self._history.record(sizes, now, (check.id for check in checks))
         result = self._result(checks, bool(global_anomalies), now, histories)
         return SensorOutcome(result, tuple(anomalies))
 
@@ -387,13 +389,8 @@ class WeaknessesSensor:
             key = "summary.waiting" if found.complete else "summary.waiting_at_least"
             age = duration_text(now - found.oldest, self._translator)
             text = self._text(key, count=found.count, minutes=minutes, age=age)
-        value = _Value(
-            found.count,
-            Unit.COUNT,
-            rules["delivery_backlog_warn_count"],
-            rules["delivery_backlog_critical_count"],
-            found.complete,
-        )
+        # No single pair of thresholds: the age of the oldest is critical too.
+        value = _Value(found.count, Unit.COUNT, complete=found.complete)
         if not found.complete and status is Status.OK:
             return Status.UNKNOWN, self._text("summary.waiting_partial", text=text), None, value
         advice = None if status is Status.OK else self._text("advice.delivery_backlog")
@@ -433,6 +430,9 @@ class WeaknessesSensor:
         elif threshold == "logs" and status is not Status.OK and found.biggest_file:
             text = self._text("summary.biggest_file", size=text, file=found.biggest_file)
         value = self._sized(size, threshold, complete=found.complete)
+        if threshold in _COMPOUND:
+            # Files per job, or the journal, warn too: no single pair of thresholds.
+            value = _Value(size, Unit.BYTES, complete=found.complete)
         if not found.complete:
             if status is Status.OK:
                 # A lower bound under the thresholds says nothing.

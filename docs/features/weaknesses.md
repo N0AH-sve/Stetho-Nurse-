@@ -105,11 +105,17 @@ name, a value too large or an inconsistent pair stops STETHO at start.
 | --- | --- |
 | Status | As on the card |
 | Check | Its name, and the sentence of the card |
-| Value | The number measured, "At least" for a measure cut short, "—" without a number |
-| Thresholds | "Warning above …, critical above …" for a single pair of thresholds, else "—" (disk, memory, file system and owner have compound or no thresholds) |
+| Value | The number measured, "At least" for a measure cut short, "None" without a number |
+| Thresholds | "Warning above …, critical above …" for a single pair of thresholds, else "None": disk, memory, file system and owner, and the checks with a second rule (files per job of the job outputs, journal of the skills backups, age of the oldest waiting delivery) |
 | Last 7 days | A small curve, and "+1.2 GiB in 6 d", "No change in …" or "Not enough history yet" |
 | Why it is watched | One sentence per kind of check |
 | What to do | As on the card |
+
+- **A failed reading** (time out, error) gives no line: the tab then shows the sentence of the
+  card, never "Nothing measured yet". The route gives the status, `assessed` and sentence of the
+  module for the same reason.
+- **A stale report** keeps the last measures, under the warning of the page that it is out of
+  date, as the cards do.
 
 The same data is in `GET /api/v1/weaknesses`: one entry per item, with its kind of check, its
 profile, value, unit (`bytes` or `count`), thresholds, whether it is complete, the sentence of
@@ -119,7 +125,9 @@ why, what to do and the points of its history.
 
 - **Which.** The sizes of `state.db`, of the journals and of the folders, only when the measure
   is complete. Disk and memory change too fast to say much, and counts are not sizes.
-- **When.** At most one point per hour and item, kept 7 days. The growth is only shown: it gives
+- **When.** At most one point per hour and item, kept 7 days. A measure cut short or that
+  cannot be made adds no point but keeps the earlier ones on screen. A folder size is dated at
+  the reading that shows it, up to 30 minutes after its measure. The growth is only shown: it gives
   no status and no alert (decided 2026-12-03).
 - **Where.** `weaknesses-history.json` in `paths.state_dir`, replaced as a whole like the state
   of the alerts. Only item identifiers, dates and numbers. A file that cannot be read is started

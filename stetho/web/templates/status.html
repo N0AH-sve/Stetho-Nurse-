@@ -127,7 +127,8 @@
 {% if page.weaknesses is not none %}
 <section id="tab-weaknesses" class="tab" data-panel="weaknesses">
 <h2>{{ t("page.tabs.weaknesses") }}</h2>
-{% if page.weaknesses %}
+{% if page.weaknesses.notice %}<p class="advice">{{ page.weaknesses.notice }}</p>{% endif %}
+{% if page.weaknesses.rows %}
 <div class="table-scroll" data-scroll="weaknesses" tabindex="0" role="region" aria-label="{{ t('page.tabs.weaknesses') }}">
 <table id="weaknesses">
 <thead><tr>
@@ -136,22 +137,22 @@
 {% endfor %}
 </tr></thead>
 <tbody>
-{% for row in page.weaknesses %}
+{% for row in page.weaknesses.rows %}
 <tr>
 <td><span class="pill status-{{ row.status }}">{{ t("status." ~ row.status if row.assessed else "page.not_assessed") }}</span></td>
 <td data-label="{{ t('page.weaknesses.column.check') }}">{{ row.label }}<br><span class="muted">{{ row.summary }}</span></td>
-<td data-label="{{ t('page.weaknesses.column.value') }}">{{ row.value if row.value is not none else "—" }}</td>
-<td data-label="{{ t('page.weaknesses.column.thresholds') }}">{{ row.thresholds if row.thresholds is not none else "—" }}</td>
+<td data-label="{{ t('page.weaknesses.column.value') }}">{{ row.value if row.value is not none else t("page.weaknesses.none") }}</td>
+<td data-label="{{ t('page.weaknesses.column.thresholds') }}">{{ row.thresholds if row.thresholds is not none else t("page.weaknesses.none") }}</td>
 <td data-label="{{ t('page.weaknesses.column.trend') }}">{% if row.curve %}<svg class="curve" viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true" focusable="false"><polyline points="{{ row.curve }}"/></svg>
 {% endif %}{{ row.trend if row.trend is not none else t("page.weaknesses.no_history") }}</td>
 <td data-label="{{ t('page.weaknesses.column.why') }}">{{ row.why }}</td>
-<td data-label="{{ t('page.weaknesses.column.advice') }}">{{ row.advice if row.advice is not none else "—" }}</td>
+<td data-label="{{ t('page.weaknesses.column.advice') }}">{{ row.advice if row.advice is not none else t("page.weaknesses.none") }}</td>
 </tr>
 {% endfor %}
 </tbody>
 </table>
 </div>
-{% else %}
+{% elif not page.weaknesses.notice %}
 <p>{{ t("page.weaknesses.empty") }}</p>
 {% endif %}
 </section>

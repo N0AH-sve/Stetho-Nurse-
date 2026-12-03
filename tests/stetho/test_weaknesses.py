@@ -981,3 +981,16 @@ def test_checks_without_a_number_still_say_why(tmp_path: Path) -> None:
     assert item.measure is not None
     assert (item.measure.value, item.measure.unit, item.measure.profile) == (None, None, None)
     assert item.measure.why
+
+
+def test_checks_with_a_second_rule_give_no_single_threshold(tmp_path: Path) -> None:
+    data = home(tmp_path)
+    sized(data / "cron" / "output" / "abc123" / "a.md", 10)
+    sized(data / "skills" / ".curator_ledger.jsonl", 10)
+
+    found = {item.id: item.measure for item in run(tmp_path, data).result.items}
+
+    for name in ("cron_output_size/default", "skills_backups_size/default"):
+        figure = found[name]
+        assert figure is not None
+        assert (figure.warn, figure.critical) == (None, None)

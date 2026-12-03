@@ -105,12 +105,26 @@ def find(sensors: tuple[SensorResult, ...]) -> SensorResult | None:
     return next((sensor for sensor in sensors if sensor.id == SENSOR), None)
 
 
-def rows(sensor: SensorResult | None, translator: Translator) -> tuple[Row, ...] | None:
-    """The lines of the tab, or None without the module."""
+@dataclass(frozen=True)
+class Tab:
+    rows: tuple[Row, ...]
+    # The sentence of the card when the sensor could not tell, so that a failed reading never
+    # looks like an empty one.
+    notice: str | None
+
+
+def tab(sensor: SensorResult | None, translator: Translator) -> Tab | None:
+    """The content of the tab, or None without the module."""
     if sensor is None:
         return None
-    return tuple(
-        _row(item, item.measure, translator) for item in sensor.items if item.measure is not None
+    failed = sensor.status is Status.UNKNOWN or not sensor.assessed
+    return Tab(
+        rows=tuple(
+            _row(item, item.measure, translator)
+            for item in sensor.items
+            if item.measure is not None
+        ),
+        notice=sensor.summary if failed else None,
     )
 
 
@@ -151,5 +165,9 @@ def checks_json(sensor: SensorResult | None, *, stale: bool) -> Json:
     return {
         "checked_at": None if sensor is None else sensor.checked_at.isoformat(),
         "stale": stale,
+        # The state of the module itself: a failed reading gives no check, but says so here.
+        "status": None if sensor is None else sensor.status.value,
+        "assessed": None if sensor is None else sensor.assessed,
+        "summary": None if sensor is None else sensor.summary,
         "checks": checks,
     }

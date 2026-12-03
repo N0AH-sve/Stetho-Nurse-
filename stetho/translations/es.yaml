@@ -146,6 +146,7 @@ page:
     shrank: "−{amount} en {period}"
     steady: "Sin cambios en {period}"
     no_history: "Aún no hay suficiente historial"
+    none: "Ninguno"
     empty: "Nada medido por ahora."
   not_assessed: "No evaluado"
   title: "Estado de Hermes"
