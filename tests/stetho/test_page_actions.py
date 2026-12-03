@@ -88,7 +88,17 @@ class Page:
         return answer.body.decode()
 
     def buttons(self) -> list[str]:
-        return re.findall(r'<button type="button" data-action="([^"]*)"', self.html())
+        """The buttons of the cards."""
+        cards = self.html().split('<section class="cards">')[1].split("</section>")[0]
+        return re.findall(r'<button type="button" data-action="([^"]*)"', cards)
+
+    def table_buttons(self) -> list[tuple[str, str]]:
+        """The buttons of the table of problems, with the key that keeps them apart."""
+        html = self.html()
+        if '<table id="problems">' not in html:
+            return []
+        table = html.split('<table id="problems">')[1].split("</table>")[0]
+        return re.findall(r'data-action="([^"]*)" data-focus="([^"]*)"', table)
 
 
 @pytest.fixture
@@ -125,13 +135,27 @@ def test_buttons_are_hidden_until_the_script_shows_them(page: Page) -> None:
     assert '<div class="actions" data-actions hidden>' in page.html()
 
 
-def test_the_problem_table_has_no_button(page: Page) -> None:
+def test_the_problem_table_repeats_the_buttons_of_a_card(page: Page) -> None:
     page.nurse_says(OTHER)
     page.diagnosis(card=("OTHER_ONE",))
 
-    table = page.html().split('<table id="problems">')[1].split("</table>")[0]
+    # Another key: the focus and the request line of each copy stay apart.
+    assert page.table_buttons() == [("OTHER_ONE", "problems/one:OTHER_ONE")]
 
-    assert "data-action" not in table
+
+def test_the_problem_table_repeats_the_buttons_of_an_element(page: Page) -> None:
+    page.nurse_says(RERUN)
+    page.diagnosis(element=("RERUN_JOB",), target="abcdef012345")
+
+    assert page.table_buttons() == [("RERUN_JOB", "problems/one/element:RERUN_JOB")]
+    assert page.buttons() == ["RERUN_JOB"]
+
+
+def test_the_problem_table_has_no_button_that_the_cards_do_not_have(page: Page) -> None:
+    page.nurse_says(RERUN)
+    page.diagnosis(card=("RERUN_JOB",), element=("RERUN_JOB",))
+
+    assert (page.buttons(), page.table_buttons()) == ([], [])
 
 
 def test_no_button_for_an_action_that_needs_a_target_without_one(page: Page) -> None:
@@ -238,7 +262,10 @@ def test_a_restart_too_soon_waits_with_a_countdown(page: Page, ahead: float, lef
 
     assert f'data-restart data-wait="{left}" disabled>' in html
     assert f"Possible in <span data-countdown>{left}</span> s" in html
-    assert html.count("disabled>") == 1  # the other action does not wait
+    cards = html.split('<section class="cards">')[1].split("</section>")[0]
+    table = html.split('<table id="problems">')[1].split("</table>")[0]
+    # The other action does not wait; the copy in the table waits as well.
+    assert (cards.count("disabled>"), table.count("disabled>")) == (1, 1)
 
 
 @pytest.mark.parametrize("ago", [0, 30])

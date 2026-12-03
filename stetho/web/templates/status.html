@@ -10,15 +10,25 @@
 <body>
 <p id="refresh-failed" class="notice" role="alert" hidden>{{ t("page.refresh_failed") }}</p>
 <p id="script-missing" class="notice">{{ t("page.no_script") }}</p>
-{% macro actions(key) %}
+{# `place` keeps apart the copies of one button in the table and in the cards. #}
+{% macro actions(key, place="") %}
 {% if key in page.buttons %}
 <div class="actions" data-actions hidden>
 {% for button in page.buttons[key] %}
-<p><button type="button" data-action="{{ button.action }}" data-focus="{{ button.key }}" data-label="{{ button.label }}" data-subject="{{ button.subject }}"{% if button.target %} data-target="{{ button.target }}"{% endif %}{% if button.rerun %} data-rerun{% endif %}{% if button.restart %} data-restart{% endif %}{% if button.wait %} data-wait="{{ button.wait }}" disabled{% endif %}>{{ button.label }}</button>
+<p><button type="button" data-action="{{ button.action }}" data-focus="{{ place }}{{ button.key }}" data-label="{{ button.label }}" data-subject="{{ button.subject }}"{% if button.target %} data-target="{{ button.target }}"{% endif %}{% if button.rerun %} data-rerun{% endif %}{% if button.restart %} data-restart{% endif %}{% if button.wait %} data-wait="{{ button.wait }}" disabled{% endif %}>{{ button.label }}</button>
 {% if button.wait %}<span class="wait">{{ t("page.action.wait") }} <span data-countdown>{{ button.wait }}</span> s</span>{% endif %}</p>
 {% endfor %}
 </div>
 {% endif %}
+{% endmacro %}
+{% macro item_block(sensor, item) %}
+<div class="item">
+<h3><span class="pill status-{{ item.status }}">{{ t("status." ~ item.status if item.assessed else "page.not_assessed") }}</span> {{ item.label }}</h3>
+<p>{{ item.summary }}</p>
+{% if item.advice %}<p class="advice"><strong>{{ t("page.column.advice") }}</strong> {{ item.advice }}</p>{% endif %}
+{% if item.details %}<dl>{% for detail in item.details %}<dt>{{ detail.label }}</dt><dd>{{ detail.value }}</dd>{% endfor %}</dl>{% endif %}
+{{ actions(sensor.id ~ "/" ~ item.id) }}
+</div>
 {% endmacro %}
 <section id="requests" class="empty">
 <h2 hidden>{{ t("page.action.requests") }}</h2>
@@ -48,7 +58,7 @@
 <td data-sort-value="{{ problem.rank }}"><span class="pill status-{{ problem.status }}">{{ t("status." ~ problem.status) }}</span></td>
 <td data-label="{{ t('page.column.source') }}">{{ problem.source }}</td>
 <td data-label="{{ t('page.column.problem') }}">{{ problem.summary }}</td>
-<td data-label="{{ t('page.column.advice') }}">{{ problem.advice }}</td>
+<td data-label="{{ t('page.column.advice') }}">{{ problem.advice }}{{ actions(problem.key, "problems/") }}</td>
 </tr>
 {% endfor %}
 </tbody>
@@ -65,21 +75,14 @@
 <p>{{ sensor.summary }}</p>
 {% if sensor.advice %}<p class="advice"><strong>{{ t("page.column.advice") }}</strong> {{ sensor.advice }}</p>{% endif %}
 {{ actions(sensor.id) }}
-{% if sensor.details or sensor["items"] %}
+{% for item in page.pinned[sensor.id] %}{{ item_block(sensor, item) }}{% endfor %}
+{% if sensor.details or page.folded[sensor.id] %}
 <details data-key="sensor-{{ sensor.id }}">
 <summary>{{ t("page.details") }}</summary>
 {% if sensor.details %}
 <dl>{% for detail in sensor.details %}<dt>{{ detail.label }}</dt><dd>{{ detail.value }}</dd>{% endfor %}</dl>
 {% endif %}
-{% for item in sensor["items"] %}
-<div class="item">
-<h3><span class="pill status-{{ item.status }}">{{ t("status." ~ item.status if item.assessed else "page.not_assessed") }}</span> {{ item.label }}</h3>
-<p>{{ item.summary }}</p>
-{% if item.advice %}<p class="advice"><strong>{{ t("page.column.advice") }}</strong> {{ item.advice }}</p>{% endif %}
-{% if item.details %}<dl>{% for detail in item.details %}<dt>{{ detail.label }}</dt><dd>{{ detail.value }}</dd>{% endfor %}</dl>{% endif %}
-{{ actions(sensor.id ~ "/" ~ item.id) }}
-</div>
-{% endfor %}
+{% for item in page.folded[sensor.id] %}{{ item_block(sensor, item) }}{% endfor %}
 </details>
 {% endif %}
 </article>

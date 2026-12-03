@@ -10,7 +10,7 @@ from stetho.anomalies import HIDDEN, AnomalyEntry, describe
 from stetho.durations import duration_text
 from stetho.exchange import REFUSAL_REASONS, Catalogue, Document
 from stetho.i18n import Translator
-from stetho.results import SensorResult, Status
+from stetho.results import Item, SensorResult, Status
 from stetho.web.report import View
 
 _PROBLEMS = (Status.CRITICAL, Status.WARN, Status.UNKNOWN)  # most severe first
@@ -34,6 +34,7 @@ class Problem:
     source: str
     summary: str
     advice: str
+    key: str  # of the card or element: its buttons are shown on the line too
 
 
 @dataclass(frozen=True)
@@ -92,6 +93,10 @@ class Page:
     sensors: tuple[SensorResult, ...]
     anomalies: tuple[AnomalyRow, ...]
     buttons: Mapping[str, tuple[Button, ...]]  # by sensor, or by sensor and item
+    # By sensor: the elements with a problem, the most severe first, shown on the card; the
+    # others, folded in its details.
+    pinned: Mapping[str, tuple[Item, ...]]
+    folded: Mapping[str, tuple[Item, ...]]
     log: tuple[LogRow, ...] | None  # None: the log cannot be read, which is not an empty one
 
 
@@ -148,11 +153,23 @@ def _moment(value: datetime, now: datetime, translator: Translator, zone: ZoneIn
     return Moment(translator.text("page.ago", age=age), f"{exact} ({zone.key})", value.isoformat())
 
 
+def _failing(sensor: SensorResult) -> list[Item]:
+    """The assessed elements with a problem, the most severe first, otherwise in their order."""
+    items = [item for item in sensor.items if item.status in _PROBLEMS and item.assessed]
+    return sorted(items, key=lambda item: _PROBLEMS.index(item.status))
+
+
+def _calm(sensor: SensorResult) -> tuple[Item, ...]:
+    """The other elements, in their order."""
+    failing = {item.id for item in _failing(sensor)}
+    return tuple(item for item in sensor.items if item.id not in failing)
+
+
 def _problems(sensors: tuple[SensorResult, ...]) -> tuple[Problem, ...]:
     found: list[Problem] = []
     for sensor in sensors:
         # The failing items say more than the card that sums them up.
-        items = [item for item in sensor.items if item.status in _PROBLEMS and item.assessed]
+        items = _failing(sensor)
         for item in items:
             found.append(
                 Problem(
@@ -161,6 +178,7 @@ def _problems(sensors: tuple[SensorResult, ...]) -> tuple[Problem, ...]:
                     f"{sensor.title} · {item.label}",
                     item.summary,
                     item.advice or "",
+                    f"{sensor.id}/{item.id}",
                 )
             )
         covered = any(item.status is sensor.status for item in items)
@@ -172,6 +190,7 @@ def _problems(sensors: tuple[SensorResult, ...]) -> tuple[Problem, ...]:
                     sensor.title,
                     sensor.summary,
                     sensor.advice or "",
+                    sensor.id,
                 )
             )
     return tuple(sorted(found, key=lambda problem: problem.rank))
@@ -262,5 +281,7 @@ def build_page(
         sensors=current.sensors,
         anomalies=tuple(_anomaly(entry, now, translator, zone) for entry in current.anomalies),
         buttons=_buttons(current.sensors, nurse.catalogue, translator.language.value, now),
+        pinned={sensor.id: tuple(_failing(sensor)) for sensor in current.sensors},
+        folded={sensor.id: _calm(sensor) for sensor in current.sensors},
         log=_log(nurse, translator, now, zone),
     )

@@ -189,6 +189,48 @@ def test_card_worse_than_its_items_is_listed_too() -> None:
     assert found == [("critical", "Title a"), ("warn", "Title a · meh")]
 
 
+def card_parts(page: str, title: str) -> tuple[list[str], list[str]]:
+    """The elements shown on a card, then those folded in its details, by label."""
+    card = page.split(f"> {title}</h2>")[1].split("</article>", maxsplit=1)[0]
+    shown, _, folded = card.partition("<details")
+    pattern = r"<h3><span [^>]*>[^<]*</span> ([^<]*)</h3>"
+    return re.findall(pattern, shown), re.findall(pattern, folded)
+
+
+def test_elements_with_a_problem_are_on_the_card_from_the_most_severe() -> None:
+    items = (
+        item("fine", Status.OK),
+        item("meh", Status.WARN),
+        item("note", Status.INFO),
+        item("blind", Status.UNKNOWN),
+        item("bad", Status.CRITICAL),
+        item("worse", Status.CRITICAL),
+    )
+    sensors = [FakeSensor("a", result("a", Status.CRITICAL, items=items))]
+
+    page = page_of(published(run_probe(config(), sensors)))
+
+    assert card_parts(page, "Title a") == (["bad", "worse", "meh", "blind"], ["fine", "note"])
+
+
+def test_an_element_not_assessed_stays_folded() -> None:
+    items = (skipped("x"), item("bad", Status.CRITICAL))
+    sensors = [FakeSensor("a", result("a", Status.CRITICAL, items=items))]
+
+    page = page_of(published(run_probe(config(), sensors)))
+
+    assert card_parts(page, "Title a") == (["bad"], ["x"])
+
+
+def test_a_card_without_anything_to_fold_has_no_details() -> None:
+    sensors = [FakeSensor("a", result("a", Status.WARN, items=(item("meh", Status.WARN),)))]
+
+    page = page_of(published(run_probe(config(), sensors)))
+
+    assert card_parts(page, "Title a") == (["meh"], [])
+    assert 'data-key="sensor-a"' not in page
+
+
 def test_page_loads_only_its_own_relative_files() -> None:
     page = page_of(published(full_report()))
 

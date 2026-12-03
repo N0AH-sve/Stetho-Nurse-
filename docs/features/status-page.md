@@ -15,8 +15,8 @@ The page is at the root address of STETHO.
 | Part | Content |
 | --- | --- |
 | Banner | Sentence of the overall state, the status in words, and when the last reading was made |
-| Problems | One line per problem, from the most to the least severe: status, source, problem, what to do. Shown only when there is a problem |
-| Cards | One per sensor: status, title, group, sentence, what to do, and details that fold, with one block per item |
+| Problems | One line per problem, from the most to the least severe: status, source, problem, what to do and its buttons. Shown only when there is a problem |
+| Cards | One per sensor: status, title, group, sentence, what to do, one block per item with a problem, then details that fold, with one block per other item |
 | Anomalies | "Anomalies (n)", folded: module, source, code, sentence, received and expected values, first and last time seen, count. Shown only when there is one |
 | Last actions | "Last actions (n)", folded: the [log of the actions](#log-of-the-actions). Always there |
 
@@ -29,7 +29,13 @@ The page is at the root address of STETHO.
   card pill is grey for `unknown` and `info`. A status is always written in words too.
 - **Times.** The last reading and the anomalies show how long ago, with the exact date in the
   time zone of the installation on hover. The durations inside sentences are plain text.
-- **Buttons.** In the cards and their elements only: the table of problems has none.
+- **Items with a problem** (`critical`, `warn` or `unknown`, assessed) are shown on their card,
+  from the most to the least severe, so that their buttons are in sight. The others, and those
+  not assessed, are folded in the details. A card with hundreds of jobs then shows only those
+  that fail. Decided on 2026-12-03, after the first use on a real installation.
+- **Buttons.** On the cards and their elements, and the same ones again on the matching line of
+  the table of problems, under what to do. Each copy has its own key, so that the focus and the
+  line of a request follow the copy that was used. Decided on 2026-12-03.
 - **Cards.** One generic card serves every module, since all results have the same format.
 
 ## Actions
