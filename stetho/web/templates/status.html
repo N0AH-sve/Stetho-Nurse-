@@ -42,6 +42,13 @@
 {% else %}<span>{{ t("page.never_checked") }}</span>{% endif %}</p>
 </header>
 
+<nav class="tabs" aria-label="{{ t('page.tabs.label') }}">
+<a href="#tab-state" data-tab="state">{{ t("page.tabs.state") }}</a>
+{% if page.weaknesses is not none %}<a href="#tab-weaknesses" data-tab="weaknesses">{{ t("page.tabs.weaknesses") }}</a>
+{% endif %}<a href="#tab-log" data-tab="log">{{ t("page.tabs.log") }}</a>
+</nav>
+
+<div id="tab-state" class="tab" data-panel="state">
 {% if page.problems %}
 <section>
 <h2>{{ t("page.problems") }}</h2>
@@ -115,8 +122,42 @@
 </details>
 </section>
 {% endif %}
+</div>
 
-<section>
+{% if page.weaknesses is not none %}
+<section id="tab-weaknesses" class="tab" data-panel="weaknesses">
+<h2>{{ t("page.tabs.weaknesses") }}</h2>
+{% if page.weaknesses %}
+<div class="table-scroll" data-scroll="weaknesses" tabindex="0" role="region" aria-label="{{ t('page.tabs.weaknesses') }}">
+<table id="weaknesses">
+<thead><tr>
+{% for column in ("status", "check", "value", "thresholds", "trend", "why", "advice") %}
+<th scope="col">{{ t("page.weaknesses.column." ~ column) }}</th>
+{% endfor %}
+</tr></thead>
+<tbody>
+{% for row in page.weaknesses %}
+<tr>
+<td><span class="pill status-{{ row.status }}">{{ t("status." ~ row.status if row.assessed else "page.not_assessed") }}</span></td>
+<td data-label="{{ t('page.weaknesses.column.check') }}">{{ row.label }}<br><span class="muted">{{ row.summary }}</span></td>
+<td data-label="{{ t('page.weaknesses.column.value') }}">{{ row.value if row.value is not none else "—" }}</td>
+<td data-label="{{ t('page.weaknesses.column.thresholds') }}">{{ row.thresholds if row.thresholds is not none else "—" }}</td>
+<td data-label="{{ t('page.weaknesses.column.trend') }}">{% if row.curve %}<svg class="curve" viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true" focusable="false"><polyline points="{{ row.curve }}"/></svg>
+{% endif %}{{ row.trend if row.trend is not none else t("page.weaknesses.no_history") }}</td>
+<td data-label="{{ t('page.weaknesses.column.why') }}">{{ row.why }}</td>
+<td data-label="{{ t('page.weaknesses.column.advice') }}">{{ row.advice if row.advice is not none else "—" }}</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+{% else %}
+<p>{{ t("page.weaknesses.empty") }}</p>
+{% endif %}
+</section>
+{% endif %}
+
+<section id="tab-log" class="tab" data-panel="log">
 {% if page.log is none %}
 <h2>{{ t("page.log.title_unknown") }}</h2>
 <p>{{ t("page.log.unavailable") }}</p>

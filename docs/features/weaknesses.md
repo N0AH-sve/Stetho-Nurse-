@@ -1,9 +1,8 @@
 # Known weaknesses
 
-> Status: all checks of the specification implemented, from made-up files. **Never tried on a
-> real installation.** The 7-day history comes in the next change. The
-> "Weaknesses" tab and `GET /api/v1/weaknesses` of the specification come with the history;
-> until then the measures are on the card and in `GET /api/v1/sensors/weaknesses`.
+> Status: all checks of the specification implemented, with the 7-day history, the "Known
+> weaknesses" tab and `GET /api/v1/weaknesses`, from made-up files. **Never tried on a real
+> installation.**
 
 ## Purpose
 
@@ -98,6 +97,35 @@ name, a value too large or an inconsistent pair stops STETHO at start.
 - Each item that is not `ok` says what to do. The texts are in the translation files, not in
   `rules.yaml` as the specification puts it: all user-facing texts live in one place.
 
+## The tab
+
+"Known weaknesses", a tab of the [page](status-page.md#tabs). One line per item of the card:
+
+| Column | Content |
+| --- | --- |
+| Status | As on the card |
+| Check | Its name, and the sentence of the card |
+| Value | The number measured, "At least" for a measure cut short, "—" without a number |
+| Thresholds | "Warning above …, critical above …" for a single pair of thresholds, else "—" (disk, memory, file system and owner have compound or no thresholds) |
+| Last 7 days | A small curve, and "+1.2 GiB in 6 d", "No change in …" or "Not enough history yet" |
+| Why it is watched | One sentence per kind of check |
+| What to do | As on the card |
+
+The same data is in `GET /api/v1/weaknesses`: one entry per item, with its kind of check, its
+profile, value, unit (`bytes` or `count`), thresholds, whether it is complete, the sentence of
+why, what to do and the points of its history.
+
+## History
+
+- **Which.** The sizes of `state.db`, of the journals and of the folders, only when the measure
+  is complete. Disk and memory change too fast to say much, and counts are not sizes.
+- **When.** At most one point per hour and item, kept 7 days. The growth is only shown: it gives
+  no status and no alert (decided 2026-12-03).
+- **Where.** `weaknesses-history.json` in `paths.state_dir`, replaced as a whole like the state
+  of the alerts. Only item identifiers, dates and numbers. A file that cannot be read is started
+  afresh, with a warning in the logs; one that cannot be written leaves the history in memory.
+- An item that is no longer measured is forgotten 7 days after its last point.
+
 ## Decisions
 
 - **Database size rule.** It appears both here and in [sessions](sessions.md). Each
@@ -115,8 +143,7 @@ name, a value too large or an inconsistent pair stops STETHO at start.
   measure" instead of a value. A lower bound that already passes a threshold says enough to warn,
   so it keeps its status, with "At least".
 - **One log file named** (2026-12-03). The specification lists the 5 largest files of `logs/`.
-  The card names only the largest direct file, and only when the folder is too large; the list
-  comes with the tab.
+  The card and the tab name only the largest direct file, and only when the folder is too large.
 - **Starts from the exit log only** (2026-12-03). The specification also names
   `state/gateway.lifecycle.json`, which holds only the current life: it adds no count.
 - **Starts, not restarts** (2026-12-03). The specification counts restarts. The log records
@@ -129,8 +156,12 @@ name, a value too large or an inconsistent pair stops STETHO at start.
 - **No Kanban workspace yet** (2026-12-03). The specification lists them with the other folders,
   but where Hermes keeps them is not described in [Hermes data](../hermes/README.md). A line in
   `other_dirs` adds them once known.
-- **Value and threshold, "why" and "learn more"** (2026-12-03). The specification shows them on
-  each item; they come with the "Weaknesses" tab and the history. The card stays short.
+- **Value and threshold, "why"** (2026-12-03). The specification shows them on each item; they
+  are in the tab, and the card stays short. **No "learn more" link:** the specification points to
+  one page per check, which does not exist; this page holds what to know.
+- **A route that says when** (2026-12-03). The specification gives `GET /api/v1/weaknesses` as a
+  plain list. It is an object, `checked_at`, `stale` and `checks`, like the anomalies, so that an
+  old or empty list is never read as current.
 
 ## Open points
 

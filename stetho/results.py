@@ -82,6 +82,48 @@ class Detail:
         _require_text(self.label, "label")
 
 
+class Unit(StrEnum):
+    BYTES = "bytes"
+    COUNT = "count"
+
+
+@dataclass(frozen=True)
+class Point:
+    """One past value of a measure."""
+
+    at: datetime
+    value: int
+
+    def __post_init__(self) -> None:
+        if self.at.utcoffset() is None:
+            raise ValueError("a point must have a time zone")
+
+
+@dataclass(frozen=True, kw_only=True)
+class Measure:
+    """The number behind an item, for the pages that show values and their history.
+
+    Only numbers and fixed texts: what the item says stays in its summary.
+    """
+
+    check: str  # the kind of check, such as `state_db_size`
+    profile: str | None
+    value: int | None  # None: not measured
+    unit: Unit | None
+    warn: int | None = None  # in the unit, when a single threshold applies
+    critical: int | None = None
+    complete: bool = True  # False: the value is a lower bound
+    why: str  # one sentence, in the language of the installation
+    history: tuple[Point, ...] = ()  # the oldest first
+
+    def __post_init__(self) -> None:
+        if not SENSOR_ID.fullmatch(self.check):
+            raise ValueError("invalid check")
+        _require_text(self.why, "why")
+        if (self.value is None) != (self.unit is None) and self.value is not None:
+            raise ValueError("a value needs its unit")
+
+
 @dataclass(frozen=True, kw_only=True)
 class Item:
     """One element followed by a sensor, such as a scheduled job. It has no sub-items."""
@@ -98,6 +140,7 @@ class Item:
     quiet: bool = False
     # False: not checked on purpose, because something it depends on is down. Not a problem.
     assessed: bool = True
+    measure: Measure | None = None  # given only by the API of its module
 
     def __post_init__(self) -> None:
         _require_text(self.id, "id")

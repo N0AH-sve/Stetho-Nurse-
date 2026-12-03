@@ -27,6 +27,27 @@ let sending = false;
 let sort = { column: "status", descending: false };
 let refreshing = false;
 let refreshAgain = false;
+let tab = null; // the tab shown, kept across refreshes; null: the first one
+
+// Shows one tab and hides the others. Without the script, every part stays shown one after
+// the other, and the tabs are plain links to them.
+function showTab(name) {
+  const links = Array.from(document.querySelectorAll("nav.tabs a[data-tab]"));
+  if (!links.some((link) => link.dataset.tab === name)) name = links[0]?.dataset.tab ?? null;
+  tab = name;
+  links.forEach((link) => {
+    if (link.dataset.tab === name) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  });
+  document.querySelectorAll("[data-panel]").forEach((panel) => {
+    panel.hidden = panel.dataset.panel !== name;
+  });
+}
+
+function tabOfAddress() {
+  const name = location.hash.startsWith("#tab-") ? location.hash.slice(5) : null;
+  return name ?? tab;
+}
 
 function sortProblems() {
   const table = document.getElementById("problems");
@@ -80,6 +101,7 @@ function show(fresh) {
     element.open = opened.has(element.dataset.key);
   });
   current.replaceWith(content);
+  showTab(tab);
   sortProblems();
   startActions();
   content.querySelectorAll("[data-scroll]").forEach((element) => {
@@ -388,5 +410,7 @@ document.addEventListener("visibilitychange", () => {
 });
 setInterval(refresh, REFRESH_MS);
 setInterval(countDown, 1000);
+window.addEventListener("hashchange", () => showTab(tabOfAddress()));
 document.getElementById("script-missing").hidden = true;
+showTab(tabOfAddress());
 startActions();

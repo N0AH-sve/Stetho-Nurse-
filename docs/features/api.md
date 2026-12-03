@@ -20,6 +20,7 @@ Schemas of the files exchanged with NURSE (`Prescription`, `PrescriptionResult`)
 | `GET /api/v1/status` | Overall state and every sensor | Yes |
 | `GET /api/v1/sensors/{sensor_id}` | One sensor | Yes |
 | `GET /api/v1/anomalies` | Current anomalies with the time of their reading, filtered by module and code | Yes |
+| `GET /api/v1/weaknesses` | The [known weaknesses](weaknesses.md#the-tab) with their values, thresholds and history | Yes |
 | `GET /api/v1/openapi.json`, `GET /api/docs` | The contract, and a readable page made from it | Yes |
 | `GET /api/v1/csrf-token` | Token needed to submit a prescription | Yes |
 | `POST /api/v1/prescriptions`, `GET /api/v1/prescriptions/{rx_id}` | [Ask for an action and follow it](#actions) | Yes |
