@@ -557,6 +557,7 @@ def test_the_label_of_an_action_comes_from_nurse_when_it_says_it(world: World) -
                 "code": "RESTART_GATEWAY",
                 "label": {"en": "Restart the gateway"},
                 "target": None,
+                "auto": False,
                 "restart": True,
             }
         ],

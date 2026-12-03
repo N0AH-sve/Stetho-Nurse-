@@ -137,6 +137,7 @@ class CatalogueAction:
     labels: Mapping[str, str]
     target: str | None  # the kind of target it needs
     restart: bool
+    auto: bool  # NURSE would run it now if asked by STETHO, without a person
 
 
 @dataclass(frozen=True)
@@ -157,16 +158,19 @@ def _labels(value: object) -> bool:
 
 
 def _catalogue_action(value: object) -> CatalogueAction | None:
-    if not isinstance(value, dict) or set(value) != {"code", "label", "target", "restart"}:
+    if not isinstance(value, dict) or set(value) != {"code", "label", "target", "auto", "restart"}:
         return None
     if (
         not _matches(ACTION_CODE, value["code"])
         or not _labels(value["label"])
         or value["target"] not in (None, "cron_job", "kanban_task")
         or not isinstance(value["restart"], bool)
+        or not isinstance(value["auto"], bool)
     ):
         return None
-    return CatalogueAction(value["code"], value["label"], value["target"], value["restart"])
+    return CatalogueAction(
+        value["code"], value["label"], value["target"], value["restart"], value["auto"]
+    )
 
 
 def read_catalogue(results_dir: Path, now: datetime) -> Catalogue | None:

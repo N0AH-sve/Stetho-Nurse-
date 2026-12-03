@@ -12,6 +12,8 @@ from pathlib import Path, PurePosixPath
 from types import MappingProxyType
 from urllib.parse import urlsplit
 
+from nurse.records import LOG_ACTIONS
+
 _MAX_FILE_BYTES = 64 * 1024
 ACTION_CODE = re.compile(r"[A-Z][A-Z0-9_]{0,63}")
 # The container name becomes part of a path of the Docker API.
@@ -207,10 +209,19 @@ def _check_separate(settings: Settings) -> None:
         raise SettingsError("paths.actions_file: must be outside the other folders")
 
 
+# The suspension of automatic actions is read from the last ended actions that the state keeps. An
+# unverified one stays among them while fewer actions than that end after it: the cap must be lower.
+MAX_ACTIONS_WITH_AUTO = LOG_ACTIONS - 1
+
+
 def load_settings(path: Path) -> Settings:
     root = _Table(_read_toml(path), "")
     auto_actions = root.flag("auto_actions")
     maximum = root.number("max_actions_per_hour", 1, 100)
+    if auto_actions and maximum > MAX_ACTIONS_WITH_AUTO:
+        raise SettingsError(
+            f"max_actions_per_hour: at most {MAX_ACTIONS_WITH_AUTO} while auto_actions is true"
+        )
     manual_actions = root.flag("manual_actions")
     hermes = root.table("hermes")
     container = hermes.text("container", _CONTAINER)
