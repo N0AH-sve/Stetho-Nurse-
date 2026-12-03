@@ -21,6 +21,12 @@ _FOLDER_PART = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,63}")
 _MAX_FOLDERS = 20
 _MAX_EVERY_MINUTES = 24 * 60
 _MAX_BUDGET_SECONDS = 300
+# Upper bounds, so that a mistyped value stops STETHO at start instead of every reading.
+_MAX_THRESHOLD = 10_000_000  # about 10 TiB for a size in MiB
+_MAX_VALUE = {
+    "delivery_backlog_age_minutes": 7 * 24 * 60,
+    "delivery_backlog_critical_hours": 7 * 24,
+}
 
 
 @dataclass(frozen=True)
@@ -39,17 +45,32 @@ def load_rules(overrides: Mapping[str, int] | None = None, path: Path = _RULES_F
     document = load_yaml(path)
     if not isinstance(document, dict) or document.keys() != _KEYS:
         raise RulesError("weaknesses: expected " + ", ".join(sorted(_KEYS)))
-    thresholds = document["thresholds"]
+    values = _thresholds(document["thresholds"], overrides or {})
+    names = document["network_filesystems"]
+    if (
+        not isinstance(names, list)
+        or not names
+        or not all(isinstance(name, str) and _FILESYSTEM.fullmatch(name) for name in names)
+    ):
+        raise RulesError("weaknesses: invalid network_filesystems")
+    every, budget = _scan(document["scan"])
+    return Rules(values, frozenset(names), every, budget, _other_dirs(document["other_dirs"]))
+
+
+def _thresholds(thresholds: object, overrides: Mapping[str, int]) -> dict[str, int]:
+    """The thresholds of the file with the overrides, checked one by one and in pairs."""
     if not isinstance(thresholds, dict) or set(thresholds) != set(THRESHOLDS):
         raise RulesError("weaknesses: invalid thresholds")
-    if unknown := set(overrides or {}) - set(THRESHOLDS):
+    if unknown := set(overrides) - set(THRESHOLDS):
         raise RulesError(f"weaknesses: unknown threshold: {', '.join(sorted(unknown))}")
-    values = {**thresholds, **(overrides or {})}
+    values = {**thresholds, **overrides}
     for name, value in values.items():
         if not isinstance(value, int) or isinstance(value, bool) or value < 1:
             raise RulesError(f"weaknesses: invalid threshold: {name}")
         if name in _PERCENTS and value > _MAX_PERCENT:
             raise RulesError(f"weaknesses: a share is at most 100: {name}")
+        if value > _MAX_VALUE.get(name, _MAX_THRESHOLD):
+            raise RulesError(f"weaknesses: too large: {name}")
     for warn, critical in (
         ("disk_warn_free_mib", "disk_critical_free_mib"),
         ("memory_warn_mib", "memory_critical_mib"),
@@ -68,18 +89,14 @@ def load_rules(overrides: Mapping[str, int] | None = None, path: Path = _RULES_F
         ("sessions_dir_warn_mib", "sessions_dir_critical_mib"),
         ("logs_warn_mib", "logs_critical_mib"),
         ("other_dir_warn_mib", "other_dir_critical_mib"),
+        ("restart_loop_warn_starts", "restart_loop_critical_starts"),
+        ("delivery_backlog_warn_count", "delivery_backlog_critical_count"),
     ):
         if values[warn] > values[critical]:
             raise RulesError(f"weaknesses: {warn} is above {critical}")
-    names = document["network_filesystems"]
-    if (
-        not isinstance(names, list)
-        or not names
-        or not all(isinstance(name, str) and _FILESYSTEM.fullmatch(name) for name in names)
-    ):
-        raise RulesError("weaknesses: invalid network_filesystems")
-    every, budget = _scan(document["scan"])
-    return Rules(values, frozenset(names), every, budget, _other_dirs(document["other_dirs"]))
+    if values["delivery_backlog_age_minutes"] >= values["delivery_backlog_critical_hours"] * 60:
+        raise RulesError("weaknesses: delivery_backlog_age_minutes reaches the critical age")
+    return values
 
 
 def _scan(scan: object) -> tuple[timedelta, int]:

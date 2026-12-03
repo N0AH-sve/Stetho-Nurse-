@@ -75,5 +75,11 @@ The table is created on first use and may be absent.
 Table `deliveries`, source `cron/delivery_queue.py`. `status`: `pending`, `delivering`,
 `delivered`, `failed`, `unknown`, `suppressed`. Dates are ISO 8601 text.
 
+Columns: `execution_id`, `job_json`, `content`, `for_failure`, `status`, `owner_process_id`,
+`owner_pid`, `owner_started_at`, `created_at`, `finished_at`, `error`. `created_at` is set when a
+delivery is queued, with the time zone of Hermes (`hermes_time.now().isoformat()`). A row starts
+`pending`, becomes `delivering` when a sender claims it, then ends; the table is created on first
+use.
+
 **The columns `content` and `job_json` hold message content and job prompts.** Never select
 them, and never use `SELECT *`.
