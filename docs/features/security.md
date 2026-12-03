@@ -21,10 +21,11 @@ Describes the rights of each component, secrets handling and the remaining risks
 - **Outbound traffic.** STETHO's outbound traffic is not restricted.
 - **Accepted risk: secret files readable by STETHO.** STETHO mounts the whole Hermes data
   folder read-only, since the files it watches are replaced by renaming and cannot be mounted
-  one by one. It can then read every file of that folder that its user may read, Hermes's
-  `.env` and `auth.json` and secrets left there by other tools included. Its outbound traffic is
-  not restricted, so a compromised STETHO could send them out. Accepted on 2026-12-03, to test on
-  the real installation quickly; a separate reader with the Hermes UID would remove it. See
+  one by one. With the `DAC_READ_SEARCH` capability it can read every file of that folder,
+  whatever its owner and mode, Hermes's `.env` and `auth.json` and secrets left there by other
+  tools included. Its outbound traffic is not restricted, so a compromised STETHO could send
+  them out. Accepted on 2026-12-03, to test on the real installation quickly; a separate reader
+  with the Hermes UID would remove it. See
   [deployment](deployment.md#decisions).
 - **Accepted risk: STETHO reachable from the internal network.** When the reverse proxy runs on
   another machine, STETHO listens on the internal address. Its password protects the routes, but
@@ -60,7 +61,7 @@ Describes the rights of each component, secrets handling and the remaining risks
 
 - **Access to owner-only files.** Several monitored files are readable by their owner only,
   which conflicts with keeping secret files out of reach. Settled for now by the accepted risk
-  above; `state.db`, needed by the sessions module, belongs to another user and is still open.
+  above, `state.db` included.
   See [file access](../hermes/permissions.md#consequence-1-a-separate-user-cannot-read-the-data).
 - **Read-only SQLite access.** `mode=ro` fails on some idle databases. See
   [file access](../hermes/permissions.md#consequence-2-modero-does-not-always-work).
