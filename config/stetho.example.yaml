@@ -74,7 +74,14 @@ modules:
     #   silent_after_minutes: 15   # 15 at least
     #   failing_streak: 2
   sessions: { enabled: true, refresh_minutes: 5, mask_identities: false }
-  weaknesses: { enabled: true }
+  weaknesses:
+    enabled: true
+    # overrides:                    # sizes in MiB, shares in percent
+    #   state_db_warn_mib: 1024
+    #   state_db_critical_mib: 4096
+    #   wal_warn_mib: 64
+    #   wal_critical_mib: 256
+    #   (the others are listed in stetho/modules/weaknesses/rules.yaml)
 
 alerts:
   channel: discord

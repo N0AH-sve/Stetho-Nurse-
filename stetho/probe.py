@@ -22,6 +22,7 @@ from stetho.modules.gateway.sensor import GatewaySensor
 from stetho.modules.kanban.sensor import KanbanSensor
 from stetho.modules.platforms.sensor import PlatformsSensor
 from stetho.modules.scheduler.sensor import SchedulerSensor
+from stetho.modules.weaknesses.sensor import WeaknessesSensor
 from stetho.results import Detail, SensorOutcome, SensorResult, Status, overall_status
 from stetho.sources import Sleep
 
@@ -256,4 +257,6 @@ def build_sensors(config: Config, translator: Translator) -> tuple[Sensor, ...]:
         sensors.append(CronJobsSensor(config, translator))
     if config.modules.kanban.enabled:
         sensors.append(KanbanSensor(config, translator))
+    if config.modules.weaknesses.enabled:
+        sensors.append(WeaknessesSensor(config, translator))
     return tuple(sensors)

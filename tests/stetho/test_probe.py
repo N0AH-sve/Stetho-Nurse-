@@ -379,11 +379,13 @@ def test_interval_is_counted_from_the_start_of_a_pass() -> None:
     assert 25 < waits[0] <= 30
 
 
-def config(data_dir: Path, *disabled: str) -> Config:
+def config(data_dir: Path, *disabled: str, weaknesses: bool = False) -> Config:
+    """`weaknesses` is off unless asked: it measures the machine of the tests."""
     document = yaml.safe_load(EXAMPLE.read_text(encoding="utf-8"))
     document["hermes"]["data_dir"] = str(data_dir)
     for name in disabled:
         document["modules"][name]["enabled"] = False
+    document["modules"]["weaknesses"]["enabled"] = weaknesses
     return parse_config(document)
 
 
@@ -438,6 +440,12 @@ def test_disabled_module_has_no_sensor(disabled: tuple[str, ...], expected: list
     sensors = build_sensors(config(FIXTURES / "healthy", *disabled), TRANSLATOR)
 
     assert [sensor.id for sensor in sensors] == expected
+
+
+def test_the_known_weaknesses_come_last_when_enabled() -> None:
+    sensors = build_sensors(config(FIXTURES / "healthy", weaknesses=True), TRANSLATOR)
+
+    assert [sensor.id for sensor in sensors][-1] == "weaknesses"
 
 
 def test_anomalies_stay_while_a_sensor_is_not_assessed() -> None:
