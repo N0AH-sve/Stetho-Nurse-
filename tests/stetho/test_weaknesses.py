@@ -721,8 +721,24 @@ def test_a_start_that_cannot_be_read_makes_a_lower_bound(tmp_path: Path) -> None
     assert (found.count, found.complete) == (1, False)
     assert {anomaly.code for anomaly in found.anomalies} == {
         AnomalyCode.PARSE_ERROR,
-        AnomalyCode.IMPLAUSIBLE_VALUE,
+        AnomalyCode.SCHEMA_CHANGED,
     }
+
+
+def test_an_old_broken_line_does_not_spoil_the_count(tmp_path: Path) -> None:
+    # A line cut by a full disk, long ago, then older readable lines.
+    exit_log(tmp_path, '{"ts": "2026-01-01T11:5{"ts": 1}', start(120), start(5))
+
+    found = read_starts(
+        tmp_path,
+        "default",
+        module="weaknesses",
+        since=NOW - timedelta(hours=1),
+        now=NOW,
+        sleep=lambda _: None,
+    )
+
+    assert found == Starts(1, True, ())
 
 
 def test_no_exit_log_means_no_start_to_count(tmp_path: Path) -> None:
@@ -821,6 +837,91 @@ def test_a_date_that_cannot_be_read_is_an_anomaly(tmp_path: Path) -> None:
     assert (AnomalyCode.IMPLAUSIBLE_VALUE, "cron/deliveries.db") in {
         (anomaly.code, anomaly.source) for anomaly in found.anomalies
     }
+
+
+def test_an_unreadable_exit_log_is_unknown(tmp_path: Path) -> None:
+    data = home(tmp_path)
+    exit_log(data, start(5))
+    (data / "logs" / "gateway-exit-diag.log").chmod(0)
+    try:
+        found = run(tmp_path, data)
+    finally:
+        (data / "logs" / "gateway-exit-diag.log").chmod(0o644)
+
+    if os.geteuid() == 0:
+        pytest.skip("root reads every file")
+    assert items(found)["restart_loop/default"][0] is Status.UNKNOWN
+    assert (AnomalyCode.SOURCE_UNREADABLE, "logs/gateway-exit-diag.log") in {
+        (anomaly.code, anomaly.source) for anomaly in found.anomalies
+    }
+
+
+def test_many_starts_with_an_unreadable_line_are_a_lower_bound(tmp_path: Path) -> None:
+    data = home(tmp_path)
+    exit_log(data, *(start(minute) for minute in range(3)), "{broken")
+
+    assert items(run(tmp_path, data))["restart_loop/default"] == (
+        Status.WARN,
+        "At least 3 starts in the last hour",
+    )
+
+
+def test_starts_of_another_profile_are_counted(tmp_path: Path) -> None:
+    data = home(tmp_path)
+    sized(data / "profiles" / "other" / "state.db", 10)
+    exit_log(data / "profiles" / "other", *(start(minute) for minute in range(6)))
+
+    assert items(run(tmp_path, data))["restart_loop/other"][0] is Status.CRITICAL
+
+
+def test_too_many_waiting_deliveries_are_a_lower_bound(tmp_path: Path) -> None:
+    data = home(tmp_path)
+    deliveries(data, *[("pending", ago(40))] * 1001)
+
+    status, summary = items(run(tmp_path, data))["delivery_backlog/default"]
+
+    assert status is Status.CRITICAL
+    assert summary.startswith("At least 1000 wait")
+
+
+def test_exactly_the_most_deliveries_read_is_exact(tmp_path: Path) -> None:
+    data = home(tmp_path)
+    deliveries(data, *[("pending", ago(40))] * 1000)
+
+    assert items(run(tmp_path, data))["delivery_backlog/default"][1].startswith("1000 wait")
+
+
+def test_a_date_without_time_zone_cannot_be_read(tmp_path: Path) -> None:
+    data = home(tmp_path)
+    deliveries(data, ("pending", "2026-01-15T10:00:00"))
+
+    assert items(run(tmp_path, data))["delivery_backlog/default"][0] is Status.UNKNOWN
+
+
+def test_a_changed_delivery_table_is_an_anomaly(tmp_path: Path) -> None:
+    data = home(tmp_path)
+    with closing(sqlite3.connect(data / "cron" / "deliveries.db")) as connection:
+        connection.execute("CREATE TABLE deliveries (execution_id TEXT)")
+        connection.commit()
+
+    found = run(tmp_path, data)
+
+    assert items(found)["delivery_backlog/default"][0] is Status.UNKNOWN
+    assert (AnomalyCode.SCHEMA_CHANGED, "cron/deliveries.db") in {
+        (anomaly.code, anomaly.source) for anomaly in found.anomalies
+    }
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"delivery_backlog_age_minutes": 10**12}, "too large"),
+        ({"delivery_backlog_age_minutes": 360}, "reaches the critical age"),
+    ],
+)
+def test_wrong_delivery_thresholds_are_refused(overrides: dict[str, int], message: str) -> None:
+    with pytest.raises(RulesError, match=message):
+        load_rules(overrides)
 
 
 def test_without_a_delivery_queue_there_is_nothing_to_check(tmp_path: Path) -> None:

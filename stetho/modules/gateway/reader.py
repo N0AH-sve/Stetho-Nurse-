@@ -314,28 +314,31 @@ def _read_unclean_stop(
     return UncleanStop(date, event.get("suspected_oom") is True), anomalies
 
 
-def _parse_starts(content: bytes) -> tuple[list[object], bool]:
-    """The `ts` of each start event, and whether a complete line could not be read."""
+# One line of the exit log: its tag and its `ts`, or None for a line that cannot be read.
+type _Line = tuple[object, object] | None
+
+
+def _parse_lines(content: bytes) -> list[_Line]:
+    """The tag and `ts` of each complete line, in the order of the log."""
     lines = content.split(b"\n")[:-1]  # the last part may be a line still being written
-    stamps: list[object] = []
-    broken = False
+    found: list[_Line] = []
     for line in lines:
         if not line.strip():
             continue
         try:
             event = _parse_object(line)
         except InvalidContentError:
-            broken = True
+            found.append(None)
             continue
-        if event.get("tag") == _START_TAG:
-            stamps.append(event.get("ts"))
-    return stamps, broken
+        found.append((event.get("tag"), event.get("ts")))
+    return found
 
 
 @dataclass(frozen=True)
 class Starts:
     """The gateway starts of one profile since a date. `count` is None when the log cannot be
-    read, and a lower bound when `complete` is False: a line or a date could not be read."""
+    read, and a lower bound when `complete` is False: a line or a date of the period could not
+    be read."""
 
     count: int | None
     complete: bool
@@ -349,22 +352,34 @@ def read_starts(  # noqa: PLR0913  # all keyword-only, named at each call
     log. None without a log: the gateway never started there."""
     source = f"{home_prefix(profile)}{EXIT_LOG}"
     result = read_source(
-        data_dir / source, _parse_starts, max_bytes=_MAX_LOG_BYTES, sleep=sleep, tail=True
+        data_dir / source, _parse_lines, max_bytes=_MAX_LOG_BYTES, sleep=sleep, tail=True
     )
     if isinstance(result, SourceFailure):
         if result.code is AnomalyCode.SOURCE_MISSING:
             return None
         anomaly = Anomaly(code=result.code, module=module, source=source, reason=result.reason)
         return Starts(None, False, (anomaly,))
-    stamps, broken = result
-    anomalies = []
-    if broken:
-        anomalies.append(Anomaly(code=AnomalyCode.PARSE_ERROR, module=module, source=source))
     count = 0
-    for stamp in stamps:
+    # The log only grows: a line that cannot be read before a line dated before `since` is
+    # older than the period. Only the doubts after the last such line count.
+    doubts: list[Anomaly] = []
+    for line in result:
+        if line is None:
+            doubts.append(Anomaly(code=AnomalyCode.PARSE_ERROR, module=module, source=source))
+            continue
+        tag, stamp = line
         date = _date_from_text(stamp)
-        if date is None or not _plausible(date, now):
-            anomalies.append(
+        if date is not None and _plausible(date, now):
+            if date < since:
+                doubts.clear()
+            elif tag == _START_TAG:
+                count += 1
+        elif tag == _START_TAG and date is None:
+            doubts.append(
+                Anomaly(code=AnomalyCode.SCHEMA_CHANGED, module=module, source=source, field="ts")
+            )
+        elif tag == _START_TAG:
+            doubts.append(
                 Anomaly(
                     code=AnomalyCode.IMPLAUSIBLE_VALUE,
                     module=module,
@@ -373,11 +388,7 @@ def read_starts(  # noqa: PLR0913  # all keyword-only, named at each call
                     received=received_value(stamp),
                 )
             )
-            continue
-        if date >= since:
-            count += 1
-    # A line or a date that cannot be read may be a start of the period.
-    return Starts(count, not anomalies, tuple(anomalies))
+    return Starts(count, not doubts, tuple({anomaly.key: anomaly for anomaly in doubts}.values()))
 
 
 @dataclass(frozen=True)

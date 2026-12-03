@@ -60,7 +60,9 @@ and `created_at` are selected, never `content` nor `job_json`, read-only like ev
 - The skills journal counts without the snapshot folder: it grows by itself.
 - Without an exit log or a delivery queue, there is no item. A start line or a delivery date that
   cannot be read gives an anomaly and makes the count a lower bound, `unknown` under the
-  thresholds. At most 1,000 waiting deliveries are read, the oldest first.
+  thresholds. The log only grows: a line that cannot be read, followed by a readable line dated
+  before the last hour, is older than the period and is ignored. At most 1,000 waiting deliveries
+  are read, the oldest first.
 - A job folder is named only if it looks like a job identifier, a log file only if its name is
   plain. Otherwise the text says "one job" or names no file.
 - **Limit:** on a network disk that stops answering, a measure can block. The time limit of each
@@ -70,7 +72,7 @@ and `created_at` are selected, never `content` nor `job_json`, read-only like ev
 
 They are in `stetho/modules/weaknesses/rules.yaml`. Where Hermes has its own threshold, it is the
 default. Each can be changed in `stetho.yaml`, under `modules.weaknesses.overrides`; an unknown
-name or an inconsistent pair stops STETHO at start.
+name, a value too large or an inconsistent pair stops STETHO at start.
 
 | Check | `warn` | `critical` |
 | --- | --- | --- |
@@ -117,6 +119,9 @@ name or an inconsistent pair stops STETHO at start.
   comes with the tab.
 - **Starts from the exit log only** (2026-12-03). The specification also names
   `state/gateway.lifecycle.json`, which holds only the current life: it adds no count.
+- **Starts, not restarts** (2026-12-03). The specification counts restarts. The log records
+  starts: a planned stop then a start counts as one, so 3 starts may be 2 restarts. The
+  thresholds stay those of the specification; the text says "starts".
 - **20 waiting deliveries** (2026-12-03): counted, like the warning, among those that wait for
   more than 30 minutes, as the text of the specification says.
 - **NURSE and `restart_loop`.** The specification has NURSE refuse an automatic restart while this

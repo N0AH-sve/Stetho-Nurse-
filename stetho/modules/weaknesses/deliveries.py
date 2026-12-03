@@ -20,7 +20,7 @@ _QUERY = Query(
     _TABLE,
     "SELECT created_at FROM deliveries WHERE status IN ('pending', 'delivering') "
     "ORDER BY created_at",
-    max_rows=MAX_ROWS,
+    max_rows=MAX_ROWS + 1,  # one more tells that some were left out
 )
 _FUTURE_TOLERANCE = timedelta(minutes=5)
 _OLDEST_DATE = datetime(2020, 1, 1, tzinfo=UTC)
@@ -66,9 +66,9 @@ def read_waiting(
         return None
     count = 0
     oldest: datetime | None = None
-    complete = len(found.rows) < MAX_ROWS
+    complete = len(found.rows) <= MAX_ROWS
     anomaly = None
-    for (value,) in found.rows:
+    for (value,) in found.rows[:MAX_ROWS]:
         date = _date(value, now)
         if date is None:
             complete = False
