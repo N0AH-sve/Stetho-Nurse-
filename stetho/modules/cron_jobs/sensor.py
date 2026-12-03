@@ -30,6 +30,7 @@ from stetho.modules.gateway.reader import (
 from stetho.modules.gateway.reader import load_adapter as load_gateway_adapter
 from stetho.modules.gateway.rules import load_rules as load_gateway_rules
 from stetho.modules.scheduler.rules import load_rules as load_scheduler_rules
+from stetho.patterns import ACTIONABLE_JOB_ID
 from stetho.results import Detail, Item, SensorOutcome, SensorResult, Status, worst_status
 from stetho.sources import Sleep
 
@@ -177,8 +178,13 @@ class CronJobsSensor:
         text = self._translator.text
         verdict = evaluate(job, self._rules, now, scheduler_silent=silent)
         advice = None if verdict.advice is None else text(f"cron_jobs.advice.{verdict.advice}")
-        # An action names no profile: only the main one can be acted on.
-        usable = reading.profile == ROOT_PROFILE and reading.actionable
+        # An action names no profile: only the main one can be acted on. NURSE refuses a job
+        # made outside Hermes as a target.
+        usable = (
+            reading.profile == ROOT_PROFILE
+            and reading.actionable
+            and ACTIONABLE_JOB_ID.fullmatch(job.id) is not None
+        )
         actions = verdict.actions if usable else ()
         return Item(
             id=f"{reading.profile}/{job.id}",

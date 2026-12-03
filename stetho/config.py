@@ -14,7 +14,7 @@ from types import MappingProxyType
 from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from stetho.patterns import PROFILE_NAME
+from stetho.patterns import CRON_JOB_ID, PROFILE_NAME
 from stetho.yamlfile import YamlFileError, load_yaml
 
 _PRINTABLE_KEY = re.compile(r"[A-Za-z0-9_-]{1,40}")
@@ -37,7 +37,6 @@ GATEWAY_THRESHOLDS = (
 PLATFORMS_THRESHOLDS = ("critical_after_minutes",)
 SCHEDULER_THRESHOLDS = ("silent_after_minutes", "failing_after_minutes")
 CRON_JOBS_THRESHOLDS = ("late_after_minutes", "stuck_after_minutes", "failing_streak")
-_JOB_ID = re.compile(r"[a-z0-9]{6,32}")
 # The address that Discord gives for a webhook: nothing else is a place to send messages to.
 _DISCORD_WEBHOOK = re.compile(
     r"https://(?:discord|discordapp)\.com/api/webhooks/[0-9]{1,30}/[A-Za-z0-9_-]{1,200}"
@@ -410,7 +409,7 @@ def _cron_jobs(modules: _Section) -> CronJobsSettings:
         names = section.section("job_labels")
         for identifier in names.unread_keys():
             # In quotes if needed: YAML reads some identifiers as numbers.
-            if not isinstance(identifier, str) or not _JOB_ID.fullmatch(identifier):
+            if not isinstance(identifier, str) or not CRON_JOB_ID.fullmatch(identifier):
                 raise ConfigError(f"{names.name}: invalid job identifier, in quotes if needed")
             labels[identifier] = names.text(identifier)
     section.close()

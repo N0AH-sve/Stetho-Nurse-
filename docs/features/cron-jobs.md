@@ -22,7 +22,7 @@ No link below the data folder leads to the file.
 
 | Field | Used as |
 | --- | --- |
-| `id` | 6 to 32 lowercase letters or digits, as NURSE accepts a target |
+| `id` | 6 to 64 lowercase letters, digits, `-` or `_`, starting with a letter or digit. Hermes creates 12 hexadecimal characters. **Limit:** a job whose identifier holds a `-` or a `_`, or more than 32 characters, gets no action, since the catalogue refuses that target |
 | `enabled` | Boolean |
 | `last_status`, `next_run_at` | Must be there, even empty. **Limit:** an enabled job with no next run is never late |
 | `state`, `last_run_at`, `failure_streak`, `run_claim`, `fire_claim`, `schedule` | May be absent |

@@ -17,6 +17,7 @@ from stetho.modules.cron_jobs.incidents import DATABASE, Incident, Known, read_i
 from stetho.modules.gateway.reader import Adapter as GatewayAdapter
 from stetho.modules.gateway.reader import GatewayState, home_prefix, read_state_file
 from stetho.modules.scheduler.reader import read_heartbeat
+from stetho.patterns import CRON_JOB_ID
 from stetho.sources import Below, InvalidContentError, SourceFailure, read_source
 from stetho.yamlfile import load_yaml
 
@@ -25,7 +26,6 @@ JOBS_FILE = "cron/jobs.json"
 _ADAPTER_FILE = Path(__file__).parent / "adapters" / "hermes-0.21.yaml"
 _MAX_BYTES = 4 * 1024 * 1024  # the limit of NURSE
 # Hermes makes 12 hexadecimal characters; a job edited by hand may have another identifier.
-_JOB_ID = re.compile(r"[a-z0-9]{6,32}")
 # Numbers, signs, `L`, `W` and the names of months and days: no other word fits.
 _CRON_NAMES = "JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC|SUN|MON|TUE|WED|THU|FRI|SAT"
 _CRON_FIELD = rf"(?:[0-9*/,?#LW-]|{_CRON_NAMES}){{1,20}}"
@@ -137,7 +137,7 @@ class _Parser:
             self._add(AnomalyCode.SCHEMA_CHANGED, field="jobs")
             return None
         identifier = entry.get("id")
-        if not isinstance(identifier, str) or not _JOB_ID.fullmatch(identifier):
+        if not isinstance(identifier, str) or not CRON_JOB_ID.fullmatch(identifier):
             self._add(AnomalyCode.SCHEMA_CHANGED, field="jobs.id")
             return None
         enabled = entry.get("enabled")
