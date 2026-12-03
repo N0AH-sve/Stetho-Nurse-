@@ -1,0 +1,27 @@
+# Thresholds of the known weaknesses. A threshold can be changed in stetho.yaml, under
+# modules.weaknesses.overrides. Sizes are in MiB, shares in percent.
+# Where Hermes has its own threshold in its code, it is the default; the others are marked STETHO.
+
+thresholds:
+  # Free space of the disk that holds the data of Hermes (gateway/disk_status.py).
+  disk_warn_free_mib: 512
+  disk_warn_used_percent: 85
+  disk_warn_used_free_mib: 4096
+  disk_critical_free_mib: 256
+  disk_critical_used_percent: 95
+  disk_critical_used_free_mib: 1024
+  # Available memory of the server (gateway/memory_status.py).
+  memory_warn_mib: 128
+  memory_warn_percent: 15
+  memory_critical_mib: 64
+  memory_critical_percent: 5
+  # Size of state.db of each profile (STETHO).
+  state_db_warn_mib: 1024
+  state_db_critical_mib: 4096
+  # Size of the -wal file of each database: 64 MiB is the limit of Hermes
+  # (hermes_state_wal.py), 256 MiB is STETHO's.
+  wal_warn_mib: 64
+  wal_critical_mib: 256
+
+# File systems on which SQLite in WAL mode can corrupt a database (hermes_state_wal.py).
+network_filesystems: [nfs, nfs4, cifs, smb3, smbfs, fuse.sshfs, 9p, ceph, glusterfs, fuse.glusterfs]

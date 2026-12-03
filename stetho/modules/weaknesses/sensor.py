@@ -1,0 +1,228 @@
+"""The known weaknesses sensor: one item per check, and per profile or database when needed."""
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime
+from functools import partial
+from pathlib import Path
+
+from stetho.anomalies import Anomaly
+from stetho.config import Config
+from stetho.i18n import Translator
+from stetho.modules.gateway.reader import ProfileReader, home_prefix
+from stetho.modules.weaknesses.reader import (
+    DATABASES,
+    MODULE,
+    UnreadableError,
+    file_size,
+    read_disk,
+    read_filesystem,
+    read_memory,
+    read_owner,
+)
+from stetho.modules.weaknesses.rules import (
+    Rules,
+    disk_status,
+    load_rules,
+    memory_status,
+    size_status,
+)
+from stetho.results import Item, SensorOutcome, SensorResult, Status, worst_status
+from stetho.sizes import size_text
+from stetho.sources import Sleep
+
+_PROC = Path("/proc")
+_STATE_DB = "state.db"
+
+
+# What a measure gives: its status, its sentence and what to do. None: nothing to check.
+type _Found = tuple[Status, str, str | None]
+
+
+@dataclass(frozen=True)
+class _Check:
+    id: str
+    label: str
+    status: Status
+    summary: str
+    advice: str | None
+
+
+class WeaknessesSensor:
+    """Measures that Hermes does not report itself. Nothing is written, nothing is offered."""
+
+    id = MODULE
+
+    def __init__(self, config: Config, translator: Translator, proc: Path = _PROC) -> None:
+        self._config = config
+        self._translator = translator
+        self._proc = proc
+        self._rules: Rules = load_rules(config.modules.weaknesses.overrides)  # may raise
+        self._profiles: ProfileReader[str] = ProfileReader(
+            config.hermes, MODULE, lambda _: (), marker=_STATE_DB
+        )
+
+    @property
+    def title(self) -> str:
+        return self._translator.text("weaknesses.title")
+
+    @property
+    def group(self) -> str:
+        return self._translator.text("weaknesses.group")
+
+    def _text(self, key: str, **values: str | int) -> str:
+        return self._translator.text(f"weaknesses.{key}", **values)
+
+    def _size(self, size: int) -> str:
+        return size_text(size, self._translator)
+
+    def _profile(self, profile: str) -> str:
+        return self._config.hermes.profile_labels.get(profile, profile)
+
+    def read(self, now: datetime, sleep: Sleep) -> SensorOutcome:  # noqa: ARG002  # nothing is read twice
+        anomalies: list[Anomaly] = []
+        checks: list[_Check] = []
+
+        def measure(name: str, label: str, take: Callable[[], _Found | None]) -> None:
+            try:
+                found = take()
+            except UnreadableError as error:
+                if error.anomaly is not None:
+                    anomalies.append(error.anomaly)
+                found = (
+                    Status.UNKNOWN,
+                    self._text("summary.unreadable"),
+                    self._text("advice.check_access"),
+                )
+            if found is not None:
+                checks.append(_Check(name, label, *found))
+
+        data_dir = self._config.hermes.data_dir
+        measure("disk_pressure", self._text("check.disk_pressure"), self._disk)
+        measure("memory_pressure", self._text("check.memory_pressure"), self._memory)
+        measure("network_filesystem", self._text("check.network_filesystem"), self._filesystem)
+        profiles, global_anomalies = self._profiles.read(lambda profile: profile)
+        anomalies.extend(global_anomalies)
+        for profile, _ in profiles:
+            prefix = home_prefix(profile)
+            name = self._profile(profile)
+            measure(
+                f"state_db_size/{profile}",
+                self._text("check.state_db_size", profile=name),
+                partial(self._state_db, data_dir, prefix),
+            )
+            for database in DATABASES:
+                measure(
+                    f"wal_size/{profile}/{database}",
+                    self._text("check.wal_size", profile=name, database=database),
+                    partial(self._wal, data_dir, prefix, database),
+                )
+            measure(
+                f"jobs_file_owner/{profile}",
+                self._text("check.jobs_file_owner", profile=name),
+                partial(self._owner, data_dir, prefix),
+            )
+        return SensorOutcome(self._result(checks, bool(global_anomalies), now), tuple(anomalies))
+
+    # --- One function per kind of check -------------------------------------------------------
+
+    def _disk(self) -> _Found:
+        disk = read_disk(self._config.hermes.data_dir)
+        status = disk_status(disk.free, disk.total, self._rules)
+        summary = self._text(
+            "summary.disk", free=self._size(disk.free), total=self._size(disk.total)
+        )
+        advice = None if status is Status.OK else self._text("advice.disk")
+        return status, summary, advice
+
+    def _memory(self) -> _Found:
+        memory = read_memory(self._proc)
+        status = memory_status(memory.available, memory.total, self._rules)
+        summary = self._text(
+            "summary.memory",
+            available=self._size(memory.available),
+            percent=memory.available * 100 // memory.total,
+        )
+        advice = None if status is Status.OK else self._text("advice.memory")
+        return status, summary, advice
+
+    def _filesystem(self) -> _Found:
+        kind = read_filesystem(self._proc, self._config.hermes.data_dir)
+        network = kind in self._rules.network_filesystems
+        status = Status.CRITICAL if network else Status.OK
+        summary = self._text("summary.network" if network else "summary.local", kind=kind)
+        advice = self._text("advice.network") if network else None
+        return status, summary, advice
+
+    def _state_db(self, data_dir: Path, prefix: str) -> _Found | None:
+        size = file_size(data_dir, f"{prefix}{_STATE_DB}")
+        if size is None:
+            return None
+        status = size_status(size, "state_db", self._rules)
+        summary = self._text("summary.state_db", size=self._size(size))
+        return status, summary, None if status is Status.OK else self._text("advice.state_db")
+
+    def _wal(self, data_dir: Path, prefix: str, database: str) -> _Found | None:
+        size = file_size(data_dir, f"{prefix}{database}-wal")
+        if size is None:
+            # No journal: nothing waits to be written back. The item stays while the database
+            # exists, so that a journal emptied by Hermes ends its incident as resolved.
+            if file_size(data_dir, f"{prefix}{database}") is None:
+                return None
+            return Status.OK, self._text("summary.no_wal"), None
+        status = size_status(size, "wal", self._rules)
+        summary = self._text("summary.wal", size=self._size(size))
+        return status, summary, None if status is Status.OK else self._text("advice.wal")
+
+    def _owner(self, data_dir: Path, prefix: str) -> _Found | None:
+        owner = read_owner(data_dir, prefix)
+        if owner is None:
+            return None
+        if not owner.owner_can_read:
+            status, summary = Status.CRITICAL, self._text("summary.owner_cannot_read")
+        elif owner.file_uid != owner.folder_uid:
+            status = Status.CRITICAL
+            summary = self._text(
+                "summary.owner_differs", owner=owner.file_uid, expected=owner.folder_uid
+            )
+        else:
+            status, summary = Status.OK, self._text("summary.owner_same", owner=owner.file_uid)
+        advice = None if status is Status.OK else self._text("advice.owner")
+        return status, summary, advice
+
+    # --- The card ------------------------------------------------------------------------------
+
+    def _result(self, checks: list[_Check], incomplete: bool, now: datetime) -> SensorResult:
+        statuses = [check.status for check in checks]
+        if incomplete:
+            statuses.append(Status.UNKNOWN)
+        status = worst_status(statuses) or Status.UNKNOWN
+        items = tuple(
+            Item(
+                id=check.id,
+                label=check.label,
+                status=check.status,
+                summary=check.summary,
+                advice=check.advice,
+            )
+            for check in checks
+        )
+        worst = next((check for check in checks if check.status is status), None)
+        if status is Status.OK:
+            summary, advice = self._text("summary.all_fine", count=len(checks)), None
+        elif worst is None:
+            summary = self._text("summary.incomplete")
+            advice = self._text("advice.check_access")
+        else:
+            summary = self._text("summary.of_check", label=worst.label, summary=worst.summary)
+            advice = worst.advice
+        return SensorResult(
+            id=MODULE,
+            title=self.title,
+            group=self.group,
+            status=status,
+            summary=summary,
+            advice=advice,
+            checked_at=now,
+            items=items,
+        )

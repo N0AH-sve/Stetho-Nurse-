@@ -42,6 +42,22 @@ _DISCORD_WEBHOOK = re.compile(
     r"https://(?:discord|discordapp)\.com/api/webhooks/[0-9]{1,30}/[A-Za-z0-9_-]{1,200}"
 )
 KANBAN_THRESHOLDS = ("silent_after_minutes", "failing_streak")
+WEAKNESSES_THRESHOLDS = (
+    "disk_warn_free_mib",
+    "disk_warn_used_percent",
+    "disk_warn_used_free_mib",
+    "disk_critical_free_mib",
+    "disk_critical_used_percent",
+    "disk_critical_used_free_mib",
+    "memory_warn_mib",
+    "memory_warn_percent",
+    "memory_critical_mib",
+    "memory_critical_percent",
+    "state_db_warn_mib",
+    "state_db_critical_mib",
+    "wal_warn_mib",
+    "wal_critical_mib",
+)
 
 
 class ConfigError(Exception):
@@ -147,6 +163,11 @@ class SessionsSettings(ModuleSettings):
 
 
 @dataclass(frozen=True)
+class WeaknessesSettings(ModuleSettings):
+    overrides: Mapping[str, int]  # thresholds changed by the installation
+
+
+@dataclass(frozen=True)
 class ModulesSettings:
     gateway: GatewaySettings
     platforms: PlatformsSettings
@@ -154,7 +175,7 @@ class ModulesSettings:
     cron_jobs: CronJobsSettings
     kanban: KanbanSettings
     sessions: SessionsSettings
-    weaknesses: ModuleSettings
+    weaknesses: WeaknessesSettings
 
 
 @dataclass(frozen=True)
@@ -358,13 +379,6 @@ def _profile_labels(hermes: _Section) -> Mapping[str, str]:
     return MappingProxyType(labels)
 
 
-def _module(modules: _Section, key: str) -> ModuleSettings:
-    section = modules.section(key)
-    settings = ModuleSettings(enabled=section.boolean("enabled"))
-    section.close()
-    return settings
-
-
 def _overrides(section: _Section, thresholds: tuple[str, ...]) -> Mapping[str, int]:
     overrides: dict[str, int] = {}
     if section.has("overrides"):
@@ -427,6 +441,14 @@ def _kanban(modules: _Section) -> KanbanSettings:
     return KanbanSettings(
         enabled=enabled, boards="all" if boards is None else boards, overrides=overrides
     )
+
+
+def _weaknesses(modules: _Section) -> WeaknessesSettings:
+    section = modules.section("weaknesses")
+    enabled = section.boolean("enabled")
+    overrides = _overrides(section, WEAKNESSES_THRESHOLDS)
+    section.close()
+    return WeaknessesSettings(enabled=enabled, overrides=overrides)
 
 
 def _sessions(modules: _Section) -> SessionsSettings:
@@ -497,7 +519,7 @@ def parse_config(document: object) -> Config:
         cron_jobs=_cron_jobs(section),
         kanban=_kanban(section),
         sessions=_sessions(section),
-        weaknesses=_module(section, "weaknesses"),
+        weaknesses=_weaknesses(section),
     )
     section.close()
 

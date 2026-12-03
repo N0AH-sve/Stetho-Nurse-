@@ -1,18 +1,85 @@
 # Known weaknesses
 
-> Status: to be written.
+> Status: first batch implemented (disk, memory, file system, session databases, journals, owner
+> of the job file), from made-up folders. **Never tried on a real installation.** The other checks
+> and the 7-day history come in the next changes. The "Weaknesses" tab and
+> `GET /api/v1/weaknesses` of the specification come with the history; until then the measures
+> are on the card and in `GET /api/v1/sensors/weaknesses`.
 
 ## Purpose
 
 Watches the known ways Hermes can degrade silently, such as disk, memory and growing files.
+Nothing is written and no action is offered: the card only says what to check.
 
-## Planned content
+## Measures
 
-- Measurement types
-- One section per check: risk, thresholds, what to do
-- Adding a check
+`stetho/modules/weaknesses/reader.py` takes every measure. **No file of Hermes is opened:** files
+are measured with `lstat`, the disk with `statvfs`. Only `/proc/meminfo` and `/proc/mounts` are
+read, at most 1 MiB each.
+
+| Check | Item | Measure |
+| --- | --- | --- |
+| `disk_pressure` | One | Free and total space of the disk holding the data folder |
+| `memory_pressure` | One | `MemAvailable` and `MemTotal` of `/proc/meminfo` |
+| `network_filesystem` | One | Type of the longest mount point holding the data folder, links followed; the last mount listed on a point wins |
+| `state_db_size` | One per profile | Size of `state.db` |
+| `wal_size` | One per profile and database | Size of the `-wal` file of `state.db`, `kanban.db`, `cron/executions.db` and `cron/deliveries.db` |
+| `jobs_file_owner` | One per profile | Owner and mode of `cron/jobs.json`, and owner of its folder |
+
+- The profiles are those of the [gateway](gateway.md), found by their `state.db`.
+- A missing database or job file gives no item: there is nothing to check. A database without a
+  journal gives an `ok` item "No journal", so that a journal emptied by Hermes ends its incident
+  as resolved.
+- **A measure that cannot be taken is `unknown`,** never `ok`. A refused or strange Hermes file
+  also gives a `source_unreadable` anomaly. `/proc` is not a file of Hermes: it gives none.
+- **Limit:** the memory is that of the server. A memory limit of the Hermes container is not seen.
+- **Limit:** the owner is compared to that of the `cron` folder. A folder that has changed owner
+  too is not noticed.
+- **Limit:** on a network disk that stops answering, a measure can block. The time limit of each
+  sensor bounds the pass, not the blocked call.
+
+## Thresholds
+
+They are in `stetho/modules/weaknesses/rules.yaml`. Where Hermes has its own threshold, it is the
+default. Each can be changed in `stetho.yaml`, under `modules.weaknesses.overrides`; an unknown
+name or an inconsistent pair stops STETHO at start.
+
+| Check | `warn` | `critical` |
+| --- | --- | --- |
+| Disk | Less than 512 MiB free, or 85 % used and less than 4 GiB free | Less than 256 MiB free, or 95 % used and less than 1 GiB free |
+| Memory | Less than 128 MiB or 15 % available | Less than 64 MiB or 5 % available |
+| File system | — | A network type: NFS, CIFS, SMB, SSHFS, 9p, Ceph, GlusterFS |
+| `state.db` | More than 1 GiB | More than 4 GiB |
+| `-wal` | More than 64 MiB (Hermes) | More than 256 MiB (STETHO) |
+| Job file | — | Its owner differs from that of its folder, or cannot read it |
+
+## The card
+
+- Group "Resources". One item per check, as in the table of measures.
+- The card has the worst status of its items. Its sentence names the worst item; when all are
+  `ok`, it gives the number of checks.
+- Each item that is not `ok` says what to do. The texts are in the translation files, not in
+  `rules.yaml` as the specification puts it: all user-facing texts live in one place.
 
 ## Decisions
 
 - **Database size rule.** It appears both here and in [sessions](sessions.md). Each
   module sends its own alert, with a warning that both concern the same database.
+- **Thresholds of Hermes first** (2026-12-03): disk, memory and the `-wal` warning copy the code
+  of Hermes, so that STETHO and Hermes agree.
+- **Sizes in binary units** (KiB, MiB, GiB), with the decimal mark of the language.
+- **One function per check** (2026-12-03). The specification describes generic measure types in
+  `rules.yaml`, so that a check could be added in YAML only. Each check is code instead, tested on
+  its own; `rules.yaml` holds the thresholds and the network file systems.
+- **Value and threshold, "why" and "learn more"** (2026-12-03). The specification shows them on
+  each item; they come with the "Weaknesses" tab and the history. The card stays short.
+
+## Open points
+
+- **Owner of the job file.** The specification compares `cron/jobs.json` to the owner of the data
+  folder, or to a user given in the configuration. The code compares it to the owner of its
+  `cron` folder. On the installation checked, the job file of the main profile belongs to the root
+  of the container (see [permissions](../hermes/permissions.md)): the rule of the specification
+  would likely keep it critical. To decide later (2026-12-03).
+- **Used share of the disk.** Used space is the total minus the space free for anyone, so the
+  blocks kept for root count as used. Not compared with the formula of Hermes.

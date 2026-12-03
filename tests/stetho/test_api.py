@@ -66,6 +66,8 @@ def config(data_dir: Path | None = None, language: str = "en") -> Config:
     document["auth"]["password"] = PHRASE
     document["paths"]["results_dir"] = str(RESULTS)
     document["hermes"]["data_dir"] = str(data_dir)
+    # It measures the machine of the tests: see test_weaknesses.py, which gives it a fake /proc.
+    document["modules"]["weaknesses"]["enabled"] = False
     return parse_config(document)
 
 

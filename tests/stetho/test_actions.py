@@ -73,6 +73,7 @@ class Site:
         document["auth"] = {"password": PHRASE, "requester_header": header}
         document["paths"]["prescriptions_dir"] = str(self.prescriptions)
         document["paths"]["results_dir"] = str(self.results)
+        document["modules"]["weaknesses"]["enabled"] = False  # it measures this machine
         self.app = self.start(parse_config(document))
         self.config = parse_config(document)
         self.available()
