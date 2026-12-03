@@ -460,6 +460,7 @@ weaknesses:
     biggest_file: "{size} · plus gros fichier {file}"
     partial: "Au moins {size} : mesure interrompue"
     at_least: "Au moins {size}"
+    stale: "Pas mesuré récemment : la mesure est bloquée ou ne peut pas démarrer"
   advice:
     check_access: "Vérifiez que STETHO peut lire les données de Hermes."
     disk: "Trouvez le dossier qui a grossi, puis libérez de la place sur le serveur, par exemple avec docker system df. Quand le disque est plein, Hermes ne peut plus enregistrer ses sessions ni ses tâches."

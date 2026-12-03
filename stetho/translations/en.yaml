@@ -460,6 +460,7 @@ weaknesses:
     biggest_file: "{size} · largest file {file}"
     partial: "At least {size}: measure cut short"
     at_least: "At least {size}"
+    stale: "Not measured lately: the measure is blocked or cannot start"
   advice:
     check_access: "Check that STETHO can read the data of Hermes."
     disk: "Find the folder that grew, then free some space on the server, for example with docker system df. When the disk is full, Hermes can no longer save its sessions and jobs."

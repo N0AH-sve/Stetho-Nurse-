@@ -20,6 +20,8 @@ from stetho.patterns import CRON_JOB_ID
 
 # A file name of the logs that may be shown. Anything else stays hidden.
 _SHOWN_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+# How late a measure may end before its results are stale, beyond the interval and the budget.
+_STALE_MARGIN_SECONDS = 60
 
 
 @dataclass(frozen=True)
@@ -142,6 +144,15 @@ def in_background(job: Callable[[], None]) -> None:
     threading.Thread(target=job, name="weaknesses-scan", daemon=True).start()
 
 
+@dataclass(frozen=True)
+class Scan:
+    """The last measures. `stale` when none has ended for too long: a measure is blocked (a
+    disk that stops answering) or could not start. The measures then say nothing current."""
+
+    measures: Mapping[str, Measure]
+    stale: bool
+
+
 class FolderScanner:
     """Measures the folders at most once per interval, away from the readings of the sensor.
 
@@ -165,9 +176,10 @@ class FolderScanner:
         self._lock = threading.Lock()
         self._results: Mapping[str, Measure] = {}
         self._measured_at: datetime | None = None
+        self._ended_at: float | None = None  # on the clock of the scanner
         self._running = False
 
-    def results(self, targets: Sequence[Target], now: datetime) -> Mapping[str, Measure]:
+    def results(self, targets: Sequence[Target], now: datetime) -> Scan:
         """The last measures, and a new measure started in the background when they are due."""
         with self._lock:
             due = (
@@ -179,26 +191,36 @@ class FolderScanner:
             start = due and not self._running
             if start:
                 self._running = True
-                self._measured_at = now
         if start:
             try:
                 self._start(lambda: self._measure(tuple(targets)))
-            except BaseException:
+            except RuntimeError:  # no new thread: the measures grow stale, shown unknown
                 with self._lock:
                     self._running = False
-                raise
+            else:
+                with self._lock:
+                    self._measured_at = now
         with self._lock:
-            return dict(self._results)
+            stale = self._ended_at is not None and (
+                self._clock() - self._ended_at
+                > self._every.total_seconds() + self._budget + _STALE_MARGIN_SECONDS
+            )
+            return Scan(dict(self._results), stale)
 
     def _measure(self, targets: tuple[Target, ...]) -> None:
+        """Each target gets its share of the budget, plus what the previous ones left: a
+        large folder cannot leave the others without time on every pass."""
         try:
-            deadline = self._clock() + self._budget
-            results = {
-                target.key: measure_folder(self._data_dir, target.source, deadline, self._clock)
-                for target in targets
-            }
+            begin = self._clock()
+            results = {}
+            for index, target in enumerate(targets, start=1):
+                deadline = begin + self._budget * index / len(targets)
+                results[target.key] = measure_folder(
+                    self._data_dir, target.source, deadline, self._clock
+                )
             with self._lock:
                 self._results = results
+                self._ended_at = self._clock()
         finally:
             with self._lock:
                 self._running = False

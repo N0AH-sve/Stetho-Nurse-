@@ -93,7 +93,7 @@ def _scan(scan: object) -> tuple[timedelta, int]:
 
 
 def _other_dirs(folders: object) -> tuple[str, ...]:
-    """Relative folder names: no absolute path, no `..`, no hidden first part."""
+    """Relative folder names: no absolute path, and no part that starts with a dot."""
     if not isinstance(folders, list) or len(folders) > _MAX_FOLDERS:
         raise RulesError("weaknesses: invalid other_dirs")
     for folder in folders:

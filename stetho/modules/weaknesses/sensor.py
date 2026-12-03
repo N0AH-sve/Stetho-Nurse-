@@ -35,10 +35,11 @@ from stetho.sources import Sleep
 _PROC = Path("/proc")
 _STATE_DB = "state.db"
 _LEDGER = "skills/.curator_ledger.jsonl"
+_BACKUPS = "skills/.curator_backups"
 # The folders measured in each profile: check, folder, and the start of its thresholds.
 _FOLDERS = (
     ("cron_output_size", "cron/output", "cron_output"),
-    ("skills_backups_size", "skills/.curator_backups", "skills_backups"),
+    ("skills_backups_size", _BACKUPS, "skills_backups"),
     ("sessions_dir_size", "sessions", "sessions_dir"),
     ("logs_size", "logs", "logs"),
 )
@@ -144,11 +145,16 @@ class WeaknessesSensor:
                 partial(self._owner, data_dir, prefix),
             )
         folders = self._folders([profile for profile, _ in profiles])
-        measures = self._scanner.results([target for target, _, _ in folders], now)
+        scan = self._scanner.results([target for target, _, _ in folders], now)
         for target, label, threshold in folders:
-            if target.key not in measures:
+            if target.key not in scan.measures:
                 continue  # not measured yet: it appears after the first measure
-            found = measures[target.key]
+            if scan.stale:
+                checks.append(
+                    _Check(target.key, label, Status.UNKNOWN, self._text("summary.stale"), None)
+                )
+                continue
+            found = scan.measures[target.key]
             if isinstance(found, Anomaly):
                 anomalies.append(found)
             measure(target.key, label, partial(self._folder, found, threshold, target))
@@ -245,16 +251,18 @@ class WeaknessesSensor:
         return status, summary, advice
 
     def _folder(self, found: Measure, threshold: str, target: Target) -> _Found | None:
+        ledger = None
+        if threshold == "skills_backups":
+            # The journal counts even without snapshots: it grows by itself.
+            prefix = target.source.removesuffix(_BACKUPS)
+            ledger = file_size(self._config.hermes.data_dir, f"{prefix}{_LEDGER}")
+            if found is None and ledger is not None:
+                found = Folder(size=0, complete=True)
         if found is None:
             return None  # no folder: nothing has grown
         if not isinstance(found, Folder):
             raise UnreadableError  # its anomaly is already counted
-        size = found.size
-        ledger = None
-        if threshold == "skills_backups":
-            prefix = target.source.removesuffix("skills/.curator_backups")
-            ledger = file_size(self._config.hermes.data_dir, f"{prefix}{_LEDGER}")
-            size += ledger or 0
+        size = found.size + (ledger or 0)
         status = size_status(size, threshold, self._rules)
         if (
             ledger is not None

@@ -21,7 +21,7 @@ from stetho.modules.weaknesses.rules import (
     memory_status,
     size_status,
 )
-from stetho.modules.weaknesses.scan import Folder, FolderScanner, Target, measure_folder
+from stetho.modules.weaknesses.scan import Folder, FolderScanner, Scan, Target, measure_folder
 from stetho.modules.weaknesses.sensor import WeaknessesSensor
 from stetho.results import SensorOutcome, Status
 from stetho.sizes import size_text
@@ -473,11 +473,13 @@ def test_folders_are_measured_once_per_interval(tmp_path: Path) -> None:
     scanner = FolderScanner(tmp_path, timedelta(minutes=30), 20, start=started.append)
     targets = [Target("logs_size/default", "logs")]
 
-    assert scanner.results(targets, NOW) == {}
-    assert scanner.results(targets, NOW) == {}
+    assert scanner.results(targets, NOW).measures == {}
+    assert scanner.results(targets, NOW).measures == {}
     assert len(started) == 1  # never two measures at once
     started[0]()
-    assert scanner.results(targets, NOW + timedelta(minutes=29)) == {"logs_size/default": None}
+    assert scanner.results(targets, NOW + timedelta(minutes=29)).measures == {
+        "logs_size/default": None
+    }
     assert len(started) == 1
     scanner.results(targets, NOW + timedelta(minutes=30))
     assert len(started) == 2
@@ -571,7 +573,7 @@ def test_an_incomplete_measure_is_a_lower_bound(
     monkeypatch.setattr(
         FolderScanner,
         "results",
-        lambda *_: {"sessions_dir_size/default": Folder(size=size, complete=False)},
+        lambda *_: Scan({"sessions_dir_size/default": Folder(size=size, complete=False)}, False),
     )
 
     assert items(run(tmp_path, data))["sessions_dir_size/default"] == (status, summary)
@@ -592,3 +594,78 @@ def test_an_unreadable_folder_is_unknown_with_an_anomaly(tmp_path: Path) -> None
     assert (AnomalyCode.SOURCE_UNREADABLE, "logs") in {
         (anomaly.code, anomaly.source) for anomaly in found.anomalies
     }
+
+
+def test_a_skills_journal_alone_is_measured(tmp_path: Path) -> None:
+    data = home(tmp_path)
+    sized(data / "skills" / ".curator_ledger.jsonl", 650 * MIB)
+
+    status, summary = items(run(tmp_path, data))["skills_backups_size/default"]
+
+    assert status is Status.WARN
+    assert "journal 650 MiB" in summary
+
+
+def test_measures_that_stop_ending_become_stale(tmp_path: Path) -> None:
+    clock = [0.0]
+    started: list[Callable[[], None]] = []
+    scanner = FolderScanner(
+        tmp_path, timedelta(minutes=30), 20, start=started.append, clock=lambda: clock[0]
+    )
+    targets = [Target("a", "a")]
+    scanner.results(targets, NOW)
+    started[0]()
+    clock[0] = 30 * 60 + 20 + 60
+    assert not scanner.results(targets, NOW + timedelta(minutes=30)).stale
+    # The second measure never ends: a disk that stops answering.
+    clock[0] += 1
+
+    assert scanner.results(targets, NOW + timedelta(minutes=31)).stale
+
+
+def test_a_measure_that_cannot_start_is_tried_again(tmp_path: Path) -> None:
+    calls: list[int] = []
+
+    def refuse(_: Callable[[], None]) -> None:
+        calls.append(1)
+        raise RuntimeError
+
+    scanner = FolderScanner(tmp_path, timedelta(minutes=30), 20, start=refuse)
+
+    assert scanner.results([Target("a", "a")], NOW).measures == {}
+    scanner.results([Target("a", "a")], NOW + timedelta(seconds=10))
+    assert len(calls) == 2
+
+
+def test_stale_folders_are_unknown(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    data = home(tmp_path)
+    monkeypatch.setattr(
+        FolderScanner, "results", lambda *_: Scan({"logs_size/default": None}, True)
+    )
+
+    status, summary = items(run(tmp_path, data))["logs_size/default"]
+
+    assert status is Status.UNKNOWN
+    assert summary.startswith("Not measured lately")
+
+
+def test_each_folder_gets_its_share_of_the_budget(tmp_path: Path) -> None:
+    for index in range(10):
+        sized(tmp_path / "large" / f"f{index}", 10)
+    sized(tmp_path / "small" / "f", 10)
+    clock = [0.0]
+
+    def tick() -> float:
+        clock[0] += 3.0  # every entry seems to take 3 s
+        return clock[0]
+
+    scanner = FolderScanner(tmp_path, timedelta(minutes=30), 20, start=now, clock=tick)
+    scanner.results([Target("large", "large"), Target("small", "small")], NOW)
+    measures = scanner.results([Target("large", "large"), Target("small", "small")], NOW).measures
+
+    large, small = measures["large"], measures["small"]
+    assert isinstance(large, Folder)
+    assert not large.complete
+    # Without shares, the large folder would use the whole budget.
+    assert isinstance(small, Folder)
+    assert small.complete

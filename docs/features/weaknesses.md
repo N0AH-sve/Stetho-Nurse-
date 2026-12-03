@@ -2,9 +2,9 @@
 
 > Status: disk, memory, file system, session databases, journals, owner of the job file and
 > folder sizes implemented, from made-up folders. **Never tried on a real installation.**
-> `restart_loop`, `delivery_backlog` and the 7-day history come in the next changes. The "Weaknesses" tab and
-> `GET /api/v1/weaknesses` of the specification come with the history; until then the measures
-> are on the card and in `GET /api/v1/sensors/weaknesses`.
+> `restart_loop`, `delivery_backlog` and the 7-day history come in the next changes. The
+> "Weaknesses" tab and `GET /api/v1/weaknesses` of the specification come with the history;
+> until then the measures are on the card and in `GET /api/v1/sensors/weaknesses`.
 
 ## Purpose
 
@@ -40,13 +40,21 @@ and `/proc/mounts` are read, at most 1 MiB each.
 - **Limit:** the memory is that of the server. A memory limit of the Hermes container is not seen.
 - **Limit:** the owner is compared to that of the `cron` folder. A folder that has changed owner
   too is not noticed.
-- **Folders** are measured in the background, every 30 minutes and in 20 s at most (`scan` in
-  `rules.yaml`), so that a reading never waits for them. A new folder or profile is measured at
-  the next reading. Their items appear after the first measure.
+- **Folders** are measured in the background, every 30 minutes, with a budget of 20 s (`scan` in
+  `rules.yaml`), so that a reading never waits for them. Each folder gets its share of the
+  budget, plus what the previous ones left, so that one large folder cannot starve the others.
+  A new profile is measured at the next reading; a folder that appears in a known profile waits
+  for the next measure. The items appear after the first measure.
+- The budget is checked between entries. A call that blocks (a disk that stops answering) holds
+  the measure: when no measure has ended for the interval, the budget and one more minute, every
+  folder item becomes `unknown`, "Not measured lately". The same happens when no measure can
+  start.
 - A folder measure adds the sizes of everything below it, as `ls -l` shows them, with `lstat`. It
   never follows a link and never enters another file system mounted inside.
 - **A measure cut short** (time out, or a part that cannot be listed) is a lower bound: "At least
-  {size}" when it already passes a threshold, else `unknown`, never `ok`.
+  {size}" when it already passes a threshold, else `unknown`, never `ok`. A part below the folder
+  that cannot be listed gives no anomaly; the folder itself does.
+- The skills journal counts without the snapshot folder: it grows by itself.
 - A job folder is named only if it looks like a job identifier, a log file only if its name is
   plain. Otherwise the text says "one job" or names no file.
 - **Limit:** on a network disk that stops answering, a measure can block. The time limit of each
@@ -93,6 +101,12 @@ name or an inconsistent pair stops STETHO at start.
 - **Scan settings and other folders in `rules.yaml`** (2026-12-03). The specification puts the
   list of other folders in the configuration; it lives next to the thresholds instead, so that
   `stetho.yaml` gains no required setting. Each folder is relative to the home of a profile.
+- **Cut-short measures as lower bounds** (2026-12-03). The specification shows "incomplete
+  measure" instead of a value. A lower bound that already passes a threshold says enough to warn,
+  so it keeps its status, with "At least".
+- **One log file named** (2026-12-03). The specification lists the 5 largest files of `logs/`.
+  The card names only the largest direct file, and only when the folder is too large; the list
+  comes with the tab.
 - **No Kanban workspace yet** (2026-12-03). The specification lists them with the other folders,
   but where Hermes keeps them is not described in [Hermes data](../hermes/README.md). A line in
   `other_dirs` adds them once known.
