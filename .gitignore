@@ -42,4 +42,5 @@ CLAUDE.md
 
 # Local deployment: Compose file and runtime folders of an installation
 deploy/compose.yaml
+deploy/docker-proxy/haproxy.cfg
 deploy/data/

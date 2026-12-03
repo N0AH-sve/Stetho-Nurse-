@@ -59,3 +59,95 @@ services:
     logging:
       driver: json-file
       options: { max-size: "10m", max-file: "3" }
+
+  # Phase 3. Root of its container without any capability: see "Users of phase 3" in
+  # deployment.md. No port, no Docker socket; Docker only through the proxy.
+  nurse:
+    build:
+      context: ..
+      dockerfile: deploy/nurse/Dockerfile
+    image: stetho-nurse/nurse:local
+    restart: unless-stopped
+    user: "0:0"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 64
+    tmpfs:
+      - /tmp:size=8m,mode=1777
+    networks: [docker-api]
+    volumes:
+      # CHANGE: the same Hermes data folder as for STETHO. Read-only.
+      - type: bind
+        source: /path/to/hermes/data
+        target: /hermes
+        read_only: true
+        bind: { create_host_path: false }
+      - type: bind
+        source: ../config/nurse.toml
+        target: /config/nurse.toml
+        read_only: true
+        bind: { create_host_path: false }
+      - type: bind
+        source: ../config/actions.toml
+        target: /config/actions.toml
+        read_only: true
+        bind: { create_host_path: false }
+      - ./data/prescriptions:/shared/prescriptions
+      - ./data/results:/shared/results
+      # Private to NURSE: STETHO mounts it nowhere.
+      - ./data/nurse-log:/log
+    healthcheck:
+      # NURSE writes its catalogue summary every 30 s; STETHO ignores one older than 2 minutes.
+      test:
+        - CMD
+        - python
+        - -c
+        - "import os, sys, time; sys.exit(time.time() - os.stat('/shared/results/_catalogue.json').st_mtime > 90)"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    depends_on: [docker-proxy]
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  # Phase 3. The only service with the Docker socket. It allows the four calls of NURSE on the
+  # Hermes container and nothing else: see deploy/docker-proxy/haproxy.example.cfg.
+  docker-proxy:
+    image: haproxy:3.4.9-alpine@sha256:ffa84b4c5b27c1d120340a90d2c1f4aa67c0fe4751903863d7253ef6249d4947
+    restart: unless-stopped
+    # Root of the container, the owner of the socket under rootless Docker; no capability.
+    user: "0:0"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 64m
+    cpus: 0.25
+    pids_limit: 32
+    tmpfs:
+      - /tmp:size=4m,mode=1777
+    networks: [docker-api]
+    volumes:
+      # CHANGE: the socket of the Docker that runs Hermes. With rootless Docker:
+      # docker context inspect --format '{{.Endpoints.docker.Host}}' (without unix://).
+      - type: bind
+        source: /path/to/docker.sock
+        target: /var/run/docker.sock
+        bind: { create_host_path: false }
+      - type: bind
+        source: ./docker-proxy/haproxy.cfg
+        target: /usr/local/etc/haproxy/haproxy.cfg
+        read_only: true
+        bind: { create_host_path: false }
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+networks:
+  # Only NURSE and the proxy share it, and it has no way out.
+  docker-api:
+    internal: true

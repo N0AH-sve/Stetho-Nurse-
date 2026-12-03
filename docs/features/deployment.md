@@ -1,7 +1,7 @@
 # Deployment and acceptance
 
-> Status: phase 1, STETHO alone and read-only. NURSE, the Docker proxy and the buttons come in
-> later phases.
+> Status: phase 1 accepted on 2026-12-03, alerts set. Phase 3, NURSE and the Docker proxy, is
+> written but **not tried**. The buttons come in phase 4.
 
 ## Purpose
 
@@ -14,7 +14,7 @@ every command on the server; nothing here touches Hermes or its Compose project.
 | --- | --- | --- |
 | 1 | STETHO, read-only, without alerts | The page shows the real state of Hermes |
 | 2 | Discord alerts: the webhook is set in `stetho.yaml` | A test incident sends one alert |
-| 3 | NURSE with `manual_actions = false`: it publishes its catalogue, runs nothing | STETHO shows the catalogue |
+| 3 | NURSE with `manual_actions = false`: it publishes its catalogue summary, runs nothing | STETHO reads the summary and the log of actions; the proxy refuses what it must |
 | 4 | The buttons: `manual_actions = true` | A manual restart is proven |
 
 Automatic actions stay off. They need STETHO's decision logic, which is not written yet.
@@ -53,6 +53,20 @@ Automatic actions stay off. They need STETHO's decision logic, which is not writ
   `auth.password` is **mandatory**, and the proxy does not add its own password in front of it.
   Decided on 2026-12-03. Two risks follow, accepted: see [security](security.md#decisions).
   STETHO only warns at startup when the password is empty; it does not refuse.
+- **Users of phase 3.** NURSE and the Docker proxy also run as the root of their containers,
+  with every capability dropped; with rootless Docker, the same account as STETHO. NURSE then
+  reads the files that the root of the Hermes container owns, such as `cron/jobs.json`, and acts
+  on the main profile only. STETHO writes requests and NURSE results with mode `0640`: one owner,
+  so no shared group is needed. The services are kept apart by their mounts: STETHO sees neither
+  the catalogue, nor the private folder of NURSE, nor the proxy, and reads the results without
+  write access. The commands in Hermes run as the user that the catalogue gives, never as root.
+  The proxy is the owner of the socket. Decided on 2026-12-03.
+- **Docker proxy: HAProxy.** The official image, pinned by digest, with a configuration of this
+  repository: the four calls of NURSE, as a method and an anchored path, no query string,
+  everything else refused with 403. Creating a command and restarting are limited to the Hermes
+  container; starting and reading a command name only its identifier, not the container. It shares with NURSE an
+  internal network that has no way out; NURSE has no other network and publishes no port.
+  Decided on 2026-12-03.
 - **Under a sub-path.** The page uses relative links only, so it can be served under a path such
   as `/stetho/`, provided the proxy removes that prefix and keeps the trailing slash.
 
@@ -88,7 +102,8 @@ From the copy of the repository on the server:
    - `alerts.discord.webhook_url`: leave empty in phase 1.
 
 3. Edit `deploy/compose.yaml`, at the lines marked `CHANGE`: the Hermes data folder, and the
-   address on which the port is published.
+   address on which the port is published. Delete the `nurse` and `docker-proxy` services and the
+   `networks` section: their files do not exist yet, and phase 3 adds them back.
 
 4. Build and start, then follow the log:
 
@@ -101,6 +116,42 @@ From the copy of the repository on the server:
    ```
 
 5. Run the [acceptance checks of phase 1](#acceptance-of-phase-1).
+
+## Phase 3: install NURSE
+
+NURSE starts with `manual_actions = false`: it checks and refuses every request, publishes its
+catalogue summary, and builds nothing that calls Docker. From the copy of the repository:
+
+1. Create the local files from the examples. None is ever committed:
+
+   ```sh
+   cp config/nurse.example.toml config/nurse.toml
+   cp config/actions.example.toml config/actions.toml
+   cp deploy/docker-proxy/haproxy.example.cfg deploy/docker-proxy/haproxy.cfg
+   mkdir -p deploy/data/nurse-log
+   ```
+
+2. Edit `config/nurse.toml`: `hermes.container`, the name of the Hermes container as
+   `docker ps` shows it. Keep `manual_actions = false` and `auto_actions = false`.
+
+3. Edit `deploy/docker-proxy/haproxy.cfg` at the line marked `CHANGE`: the same container name.
+
+4. In `deploy/compose.yaml`, copy the `nurse` and `docker-proxy` services and the `networks`
+   section from the example, and change the lines marked `CHANGE`: the Hermes data folder and the
+   Docker socket.
+
+5. Check the proxy configuration, then build and start:
+
+   ```sh
+   cd deploy
+   docker compose config -q
+   docker compose run --rm --no-deps docker-proxy haproxy -c -f /usr/local/etc/haproxy/haproxy.cfg
+   docker compose up -d --build
+   docker compose ps
+   docker compose logs --tail 50 nurse docker-proxy
+   ```
+
+6. Run the [acceptance checks of phase 3](#acceptance-of-phase-3).
 
 ## Reverse proxy
 
@@ -137,19 +188,41 @@ proxy must always replace that header, see [who asks](api.md#who-asks).
 | Scheduler and cron job cards | No `source_unreadable` anomaly, profiles included: otherwise the capability is missing |
 | Cards that read SQLite (Kanban, cron incidents) | Not `unknown` with `source_unreadable`: see [to check](#to-check) |
 
+## Acceptance of phase 3
+
+The calls below go through the proxy from the NURSE container. They change nothing: an allowed
+call names an `exec` that does not exist, and Docker answers 404.
+
+| Check | Expected |
+| --- | --- |
+| `docker compose ps` | `nurse` is `healthy`, `docker-proxy` is up |
+| The log of NURSE | A warning that `manual_actions` is false, no error |
+| `docker inspect stetho-nurse-nurse-1 --format '{{.HostConfig.CapDrop}} {{.HostConfig.CapAdd}} {{.HostConfig.ReadonlyRootfs}}'` | `[ALL] [] true` |
+| `docker inspect stetho-nurse-nurse-1 --format '{{range .Mounts}}{{.Destination}} rw={{.RW}} {{end}}'` | `/hermes`, `/config/nurse.toml` and `/config/actions.toml` with `rw=false` |
+| `docker compose exec nurse python -c "import urllib.request as u; u.urlopen('http://docker-proxy:2375/exec/' + '0' * 64 + '/json')"` | `HTTP Error 404`: allowed, and refused by Docker |
+| The same with `/info`, `/containers/json`, then the first path followed by `?x` | `HTTP Error 403`: refused by the proxy |
+| `docker compose exec nurse python -c "import urllib.request as u; u.urlopen(u.Request('http://docker-proxy:2375/containers/<container>/exec', b'{}', {'Content-Type': 'application/json'}))"`, with the name of `nurse.toml` | `HTTP Error 400`: the name of `haproxy.cfg` matches, and Docker refuses a command without content; nothing is created |
+| `docker compose exec stetho python -c "import socket; socket.getaddrinfo('docker-proxy', 2375)"` | Fails: STETHO cannot reach the proxy |
+| `docker compose exec nurse python -c "import urllib.request as u; u.urlopen('https://example.com', timeout=5)"` | Fails: NURSE has no way out |
+| The page of STETHO | The last actions are no longer unavailable; no button |
+
 ## Update and removal
 
 - **Update:** `git pull`, then `docker compose up -d --build` in `deploy/`.
 - **Stop:** `docker compose down` in `deploy/`. Hermes is not affected.
-- **Removal:** `docker compose down --rmi all`, which removes only the image of STETHO, then delete `deploy/data/` and the local
-  configuration files. Nothing is left in the Hermes folders.
+- **Removal:** `docker compose down --rmi all`, which removes only the images of this project,
+  then delete `deploy/data/` and the local configuration files. Nothing is left in the Hermes folders.
 
 ## To check
 
 - **Read-only SQLite on a real read-only mount.** Not verified yet: see
   [file access](../hermes/permissions.md#consequence-2-modero-does-not-always-work). A failure
   shows on the card concerned only.
-- **Shared group of the exchanged files** (phase 3). STETHO writes requests, and NURSE results,
-  with mode 0640: each can read the files of the other only if they get the shared group, as its
-  primary group or through a `setgid` folder. Otherwise NURSE treats a request as invalid and
-  deletes it. **Not tried.**
+- **The proxy on a read-only root file system,** as the root of its container: **not tried**.
+  The acceptance checks above show it. The proxy has no health check: `docker compose ps` shows
+  it up, not working.
+- **What NURSE reads without capability** (phase 4): the owners and modes of the `-wal` and
+  `-shm` files of `cron/executions.db`. If they belong to the `hermes` user with mode `0600`,
+  NURSE refuses every request on a job as unreadable.
+- **The output of a command through the proxy** (phase 4): **unverified**, see
+  [actions](actions.md#docker-client).

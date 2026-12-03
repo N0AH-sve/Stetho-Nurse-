@@ -35,7 +35,7 @@ Status values:
 | Notifications | Discord or Telegram | Approved | Discord first, Telegram possible later; send only, no reading of messages |
 | NURSE dependencies | Standard library only | Required | The privileged code stays short and reviewable |
 | NURSE action catalogue | TOML (`actions.toml`) | Approved | The specified YAML cannot be read without a dependency |
-| Docker access | Proxy filtering by method and path, such as `wollomatic/socket-proxy` | Required | NURSE never mounts the Docker socket |
+| Docker access | Proxy filtering by method and path: HAProxy (decided on 2026-12-03) | Required | NURSE never mounts the Docker socket |
 | STETHO web server | Starlette and Uvicorn | In place | Lightweight. FastAPI generates OpenAPI from code, while our contract is written first |
 | Page rendering | Server-side Jinja2 templates with a little plain JavaScript | In place | No front-end build step |
 | STETHO YAML parser | PyYAML (safe loader only) | In place | Mature and widely used |

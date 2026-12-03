@@ -18,6 +18,6 @@ FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0
 COPY --from=build /app /app
 WORKDIR /app
 # Root of the container on purpose: see docs/features/deployment.md, "Container user".
-# Compose drops every capability, so it reads only what this user owns or what anyone may read.
+# Compose drops every capability but the one that reads any file.
 USER 0:0
 ENTRYPOINT ["/app/.venv/bin/python", "-m", "stetho", "--config", "/config/stetho.yaml"]
