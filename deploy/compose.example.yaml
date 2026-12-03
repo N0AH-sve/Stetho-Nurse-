@@ -17,6 +17,7 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     mem_limit: 512m
+    # Needs the cpu controller under rootless Docker: see the prerequisites in deployment.md.
     cpus: 1.0
     pids_limit: 128
     tmpfs:
@@ -24,12 +25,21 @@ services:
     ports:
       # CHANGE: 127.0.0.1 when the reverse proxy runs on this machine. When it runs on another
       # one, the internal address of this machine: auth.password is then mandatory.
-      # The second port must be server.port of stetho.yaml.
+      # The second port must be server.port of stetho.yaml, as must the port of the health check.
       - "127.0.0.1:8090:8090"
     volumes:
-      # CHANGE: the data folder of Hermes on this machine. Read-only.
-      - /path/to/hermes/data:/hermes:ro
-      - ../config/stetho.yaml:/config/stetho.yaml:ro
+      # CHANGE: the data folder of Hermes on this machine. Read-only. A wrong path, or a missing
+      # settings file, stops the start instead of creating an empty folder.
+      - type: bind
+        source: /path/to/hermes/data
+        target: /hermes
+        read_only: true
+        bind: { create_host_path: false }
+      - type: bind
+        source: ../config/stetho.yaml
+        target: /config/stetho.yaml
+        read_only: true
+        bind: { create_host_path: false }
       - ./data/stetho-state:/state
       - ./data/prescriptions:/shared/prescriptions
       - ./data/results:/shared/results:ro

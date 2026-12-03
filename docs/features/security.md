@@ -26,6 +26,14 @@ Describes the rights of each component, secrets handling and the remaining risks
   not restricted, so a compromised STETHO could send them out. Accepted on 2026-12-03, to test on
   the real installation quickly; a separate reader with the Hermes UID would remove it. See
   [deployment](deployment.md#decisions).
+- **Accepted risk: STETHO reachable from the internal network.** When the reverse proxy runs on
+  another machine, STETHO listens on the internal address. Its password protects the routes, but
+  connections are made before it is checked: many idle connections from that network could use
+  up the files the process may open, which the sensors need too. A firewall rule on the server,
+  letting only the proxy reach the port, would remove it. Accepted on 2026-12-03.
+- **Accepted risk: password in clear on the internal network.** The hop from the reverse proxy
+  to STETHO is plain HTTP, so STETHO's password crosses the internal network unencrypted at each
+  request. Accepted on 2026-12-03.
 - **Data access.** Check on the server that STETHO and NURSE can read the data they need,
   including the job list and the SQLite databases.
 - **Two sources of user names.** The name of the person requesting an action comes from the

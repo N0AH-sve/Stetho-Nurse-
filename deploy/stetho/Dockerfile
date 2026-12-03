@@ -9,7 +9,7 @@ WORKDIR /app
 COPY pyproject.toml uv.lock ./
 # Runtime dependencies only, exactly as locked; uv never downloads a Python.
 RUN uv sync --frozen --no-dev --no-install-project --python-preference only-system \
-    && rm /usr/local/bin/uv
+    --compile-bytecode
 COPY stetho ./stetho
 # Compiled now: the root file system of the container is read-only.
 RUN .venv/bin/python -m compileall -q stetho

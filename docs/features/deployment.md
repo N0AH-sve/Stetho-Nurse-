@@ -27,16 +27,19 @@ Automatic actions stay off. They need STETHO's decision logic, which is not writ
 - **Container user.** STETHO runs as the root user **of its container**, with every capability
   dropped. With rootless Docker, that user is the account that owns Docker on the server, not
   the root of the server. Without capabilities it reads only the files that this user owns or
-  that anyone may read: in the Hermes image, `cron/jobs.json` and the ticker markers belong to
-  the root of the Hermes container, so a non-root user could not read them. `state.db`, which
-  belongs to the `hermes` user of the image, is not read before the sessions module.
-  **This choice assumes rootless Docker:** with Docker run by the root of the server, the root
-  of the container is that root, without capabilities, and the choice must be reviewed.
+  that anyone may read. On the installation checked on 2026-12-03, `cron/jobs.json` and the
+  ticker markers belong to the root of the Hermes container, mode `0600`, so a non-root user
+  could not read them; see [file access](../hermes/permissions.md#owners-seen-on-an-installation).
+  `state.db` belongs to the `hermes` user and is not read before the sessions module.
+  **This needs rootless Docker, the same daemon as Hermes:** only then are the root of the
+  Hermes container and the root of the STETHO container the same unprivileged account. With
+  Docker run by the root of the server, the root of the container is that root, and the choice
+  must be reviewed.
 - **Whole data folder, read-only: accepted risk.** Hermes replaces `gateway_state.json` and
   `cron/jobs.json` by renaming a new file over the old one. A Docker mount of one file keeps the
   old one, so the folder itself is mounted, read-only. **STETHO can then read every file of the
-  folder that its user may read**, including Hermes's own `.env` and `auth.json` and any secret
-  that other tools left there. Accepted on 2026-12-03. STETHO reads only the fields it needs and
+  folder that its user owns or that anyone may read**, which may include Hermes's own `.env`
+  and `auth.json`, depending on their modes, and secrets that other tools left there. Accepted on 2026-12-03. STETHO reads only the fields it needs and
   never shows the content of a file. See [security](security.md#decisions).
 - **Read-only mount, proven before use.** The Hermes data is mounted read-only, and an
   acceptance check proves it. Opened with `mode=ro` on a folder it may write, SQLite could
@@ -45,13 +48,19 @@ Automatic actions stay off. They need STETHO's decision logic, which is not writ
   internal network, STETHO must be published on the internal address of the server instead of
   `127.0.0.1`. Every machine of that network can then reach it without the proxy, so
   `auth.password` is **mandatory**, and the proxy does not add its own password in front of it.
-  Decided on 2026-12-03.
+  Decided on 2026-12-03. Two risks follow, accepted: see [security](security.md#decisions).
+  STETHO only warns at startup when the password is empty; it does not refuse.
 - **Under a sub-path.** The page uses relative links only, so it can be served under a path such
-  as `/superv/`, provided the proxy removes that prefix and keeps the trailing slash.
+  as `/stetho/`, provided the proxy removes that prefix and keeps the trailing slash.
 
 ## Prerequisites
 
-- Docker with Compose v2, run by the account that runs Hermes. Rootless Docker is supported.
+- Docker with Compose v2, **rootless**, the same daemon as Hermes. `docker info --format
+  '{{.SecurityOptions}}'` must list `name=rootless`.
+- For the CPU limit, the `cpu` controller delegated to the account:
+  `cat /sys/fs/cgroup/user.slice/user-$(id -u).slice/user@$(id -u).service/cgroup.controllers`
+  must list `cpu`. Granting it needs the root of the server; otherwise remove the `cpus` line
+  from `deploy/compose.yaml`, and the container runs without a CPU limit.
 - The path of the Hermes data folder, as mounted in the Hermes container (`/opt/data` there).
 - A copy of this repository on the server, outside the Hermes folders.
 
@@ -96,8 +105,8 @@ The proxy must pass the `Host` that STETHO allows, keep the path below the prefi
 answer for STETHO. An nginx example for a sub-path, with STETHO's own password:
 
 ```nginx
-location = /superv { return 301 /superv/; }
-location /superv/ {
+location = /stetho { return 301 /stetho/; }
+location /stetho/ {
     auth_basic off;                  # STETHO asks for its own password
     proxy_pass http://<internal address>:8090/;
     proxy_set_header Host $host;     # this name must be in server.allowed_hosts
@@ -112,21 +121,24 @@ proxy must always replace that header, see [who asks](api.md#who-asks).
 
 | Check | Expected |
 | --- | --- |
+| `docker info --format '{{.SecurityOptions}}'` | Lists `name=rootless` |
 | `docker compose ps` | `stetho` is `healthy` |
 | The log at startup | No error; a notice that no webhook is set |
 | `docker compose exec stetho id` | `uid=0(root)` |
 | `docker inspect stetho-nurse-stetho-1 --format '{{.HostConfig.CapDrop}} {{.HostConfig.ReadonlyRootfs}}'` | `[ALL] true` |
 | `docker inspect stetho-nurse-stetho-1 --format '{{range .Mounts}}{{.Destination}} rw={{.RW}} {{end}}'` | `/hermes rw=false` |
+| From another machine, straight to `<internal address>:8090` with an allowed `Host`, without password | 401 |
 | The page through the proxy, without password | 401 |
 | The page through the proxy, with the password | The gateway, platforms, scheduler, cron jobs and Kanban cards |
 | A card against what Hermes shows | The same state, for example the gateway running |
+| Scheduler and cron job cards | Not `unknown` because a source cannot be read: otherwise the owners differ from those expected |
 | Cards that read SQLite (Kanban, cron incidents) | Not `unknown` with `source_unreadable`: see [to check](#to-check) |
 
 ## Update and removal
 
 - **Update:** `git pull`, then `docker compose up -d --build` in `deploy/`.
 - **Stop:** `docker compose down` in `deploy/`. Hermes is not affected.
-- **Removal:** `docker compose down --rmi local`, then delete `deploy/data/` and the local
+- **Removal:** `docker compose down --rmi all`, which removes only the image of STETHO, then delete `deploy/data/` and the local
   configuration files. Nothing is left in the Hermes folders.
 
 ## To check
