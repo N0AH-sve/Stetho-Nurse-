@@ -1,7 +1,7 @@
 # Alerts
 
-> Status: implemented, tested with a stand-in for Discord only. **No message was ever sent to a
-> real webhook.**
+> Status: implemented. A first message reached a real Discord webhook on 2026-12-03, at the
+> acceptance of phase 2 of the [deployment](deployment.md#phases).
 
 ## Purpose
 

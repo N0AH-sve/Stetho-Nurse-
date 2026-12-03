@@ -89,8 +89,8 @@ checks it again and decides.
 - **Request.** It holds the action and an optional target, which are what reaches NURSE, with the
   origin `manual`, the [requester](#who-asks) and the time. There is no free reason. Any
   well-formed code is accepted. The JSON is refused with a repeated key or another field.
-- **File.** Written under a name starting with a dot, then renamed, and readable by the group
-  whatever the umask. The identifier is random: `rx-` and 32 hexadecimal characters.
+- **File.** Written under a name starting with a dot, then renamed, mode `0640` whatever the
+  umask. The identifier is random: `rx-` and 32 hexadecimal characters.
 - **Size.** A request is limited to 4 KiB, like the file NURSE reads, and refused with 413 above
   it, without reading the rest. The CSRF token is limited to 256 characters.
 - **Checking values.** The patterns of the contract follow the JSON Schema rules, where `$` is the

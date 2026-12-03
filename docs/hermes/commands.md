@@ -189,10 +189,9 @@ From the [Engine API 1.47 description](https://github.com/moby/moby/blob/v27.5.1
 
 ### Proxy rules
 
-From the [socket-proxy documentation](https://github.com/wollomatic/socket-proxy): one
-expression per HTTP method, anchored automatically. Group alternatives in parentheses. Only
-method and path are filtered. **Unverified:** how the API version prefix of the paths is
-handled; the rules must include what the client really sends.
+`deploy/docker-proxy/haproxy.example.cfg`, for HAProxy: one rule per allowed pair of method and
+anchored path, with the container name written in it, no query string, and 403 for everything
+else. NURSE sends no API version prefix, so none is allowed. Only method and path are filtered.
 
 Two limits of path filtering:
 

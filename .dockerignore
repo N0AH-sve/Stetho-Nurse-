@@ -3,5 +3,8 @@
 !pyproject.toml
 !uv.lock
 !stetho/
+!nurse/
 stetho/**/__pycache__
 stetho/**/*.py[cod]
+nurse/**/__pycache__
+nurse/**/*.py[cod]

@@ -101,8 +101,8 @@ seen.
 - **Suspension.** After any result `unverified`, whoever asked and whatever its anomaly, NURSE
   refuses automatic requests for one hour. Decided on 2026-12-01.
 - **Two timeouts.** The command and the verification of its effect have separate timeouts.
-- **Shared directories.** STETHO and NURSE run as different users and share a group with limited
-  rights.
+- **Shared directories.** STETHO and NURSE run as the same account, kept apart by their mounts:
+  see [deployment](deployment.md#decisions). Decided on 2026-12-03.
 
 ## Requests
 
@@ -116,8 +116,9 @@ dot and then renames it. A request is a regular file without link, of 4 KiB at m
 deleted once handled: a refusal is traced in the private journal, and a started action in the
 state until it ends, then in the journal of the actions.
 
-**STETHO must make its requests readable** by the shared group, whatever its umask: NURSE treats a
-file it cannot read as invalid, and deletes it. The logs of the container need a size limit, since
+**STETHO must make its requests readable** by NURSE, whatever its umask: NURSE treats a file it
+cannot read as invalid, and deletes it. Both run as the same account, see
+[deployment](deployment.md#decisions). The logs of the container need a size limit, since
 each request writes a line.
 
 ### Checks, in order
@@ -218,7 +219,7 @@ unfinished after a crash blocks a rerun until Hermes clears it.
 | `log_dir/started.json` | The identifiers of the actions, kept 8 days after they end, and longer while the state lists them. Written before the state at each action. Created at the first start. Unusable, or missing after it, it refuses everything |
 | `log_dir/initialized` | The marker of a completed first start, written after the two files above. Written again at startup if only it is lost |
 | `log_dir/actions.jsonl` | One line per ended action, with the same limit. A refused request never writes here |
-| `results_dir/<rx_id>.json` | The result, readable by the group. The first answer to an identifier is never replaced. Removed after 7 days. Above 1000, the oldest refusals are removed; the results of the actions in the log do not count |
+| `results_dir/<rx_id>.json` | The result, mode `0640`. The first answer to an identifier is never replaced. Removed after 7 days. Above 1000, the oldest refusals are removed; the results of the actions in the log do not count |
 | `results_dir/_log.json` | The last 80 actions and the last 20 refused requests, the most recent first. No identifier can take this name |
 | `results_dir/_catalogue.json` | The [summary of the catalogue](#catalogue-summary). No identifier can take this name, and it is neither removed nor counted with the results |
 
@@ -305,8 +306,8 @@ page does not describe.
 ## Catalogue summary
 
 NURSE publishes `_catalogue.json` in the results folder, which STETHO can only read. Its format
-is `CatalogueSummary` in the [API contract](../../stetho/openapi.yaml). It is written atomically
-and readable by the group.
+is `CatalogueSummary` in the [API contract](../../stetho/openapi.yaml). It is written atomically,
+mode `0640`.
 
 | Field | Content |
 | --- | --- |
@@ -470,8 +471,10 @@ Decided on 2026-11-27.
 
 - **Catalogue.** The five actions, without `gateway start`. A restart without effect is
   `unverified`.
-- **Docker proxy.** `wollomatic/socket-proxy` with a pinned image. Reading the description of
-  the container is not allowed unless it proves necessary. **Remaining risk:** path rules cannot
+- **Docker proxy.** HAProxy, official image pinned by digest, with the configuration of this
+  repository (decided on 2026-12-03, in place of `wollomatic/socket-proxy`): see
+  [proxy rules](../hermes/commands.md#proxy-rules). Reading the description of the container is
+  not allowed. **Remaining risk:** path rules cannot
   limit the start of an `exec` to the Hermes container.
 
 ## Open points
