@@ -27,6 +27,22 @@ as that user. Commands run with `docker exec` run as root unless a user is given
 side files other than those of `state.db`. In a container, Hermes does not tighten folder modes
 unless asked to.
 
+## Owners seen on an installation
+
+Checked on 2026-12-03 on one installation, image `v2026.9.21`, with rootless Docker: most
+processes of the container run as its root, and one gateway process as `hermes`, UID 1001
+there. The owners follow who wrote the file:
+
+| File | Owner in the container | Mode |
+| --- | --- | --- |
+| `cron/jobs.json`, `cron/ticker_*` | root | `0600` |
+| `state.db`, `-wal`, `-shm` | `hermes` | `0600` |
+| `gateway_state.json`, `cron/executions.db` | `hermes` | readable by anyone |
+| `kanban.db` | root | readable by anyone |
+
+Other installations may differ: the acceptance checks of
+[deployment](../features/deployment.md#acceptance-of-phase-1) show it.
+
 ## Consequence 1: a separate user cannot read the data
 
 A reader running as a UID other than the owner of the Hermes files, and without extra
@@ -35,8 +51,9 @@ privileges, cannot read `cron/jobs.json`, the ticker markers, `state.db` or
 weaknesses module, and the target check of NURSE. The gateway files are not affected if the
 umask leaves them readable.
 
-Running STETHO or NURSE with the Hermes UID solves it, but then they can also read `.env` and
-`auth.json`, which have the same owner. This conflicts with the requirement that
+Running STETHO or NURSE with the UID that owns these files solves it, but then they can also
+read the secret files with the same owner, such as `.env` and `auth.json` when Hermes created
+them. This conflicts with the requirement that
 [STETHO cannot read secret files](../features/security.md#decisions).
 
 Notes on the options:
@@ -50,7 +67,10 @@ Notes on the options:
 | Extra capability to read any file | Reads everything, secrets included |
 | A small separate process with the Hermes UID that publishes selected data | More code and one more component to review |
 
-No option is chosen yet.
+Chosen on 2026-12-03 for STETHO: the whole folder, read-only, as the root of a container
+without capabilities, which with rootless Docker is the account that owns Docker. It reads what
+the root of the Hermes container owns, and what anyone may read, but not `state.db`. See
+[deployment](../features/deployment.md#decisions).
 
 ## Consequence 2: `mode=ro` does not always work
 

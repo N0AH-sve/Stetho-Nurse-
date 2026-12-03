@@ -93,7 +93,9 @@ The repository is public.
 - Never commit secrets, server addresses, domain names or host paths of a real installation.
 - Never commit real Hermes data (identities, messages, databases, logs). Write test fixtures
   by hand.
-- Never develop or test against a Hermes installation that is in use.
+- Never develop or run automated tests against a Hermes installation that is in use: use
+  made-up data. Acceptance on the real installation follows
+  [deployment](docs/features/deployment.md), and its operator runs every command.
 - Read [security](docs/features/security.md) before changing NURSE or its rights.
 - Do not report a vulnerability in a public issue; contact the repository owner privately.
 

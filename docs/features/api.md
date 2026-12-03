@@ -191,7 +191,8 @@ There is no redirection for a trailing slash.
   A limit of that size would be wrong, since one browser opens several connections. **Limit:**
   this holds only if nobody else reaches the port. Many idle connections, even without a
   password, could use up the files the process may open, which the sensors need too. The port
-  must stay bound to `127.0.0.1`, behind the reverse proxy.
+  stays bound to `127.0.0.1`, behind the reverse proxy, unless the proxy runs on another
+  machine: that exposure is an [accepted risk](security.md#decisions).
 
 **CSRF.** A token signed with a random key made at startup, valid for 12 hours, sent in
 `X-CSRF-Token`. The submission accepts JSON only and refuses a request whose `Sec-Fetch-Site`

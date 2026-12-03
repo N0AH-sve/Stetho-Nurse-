@@ -8,10 +8,12 @@ language: en                 # en | fr | es, chosen at installation
 timezone: Europe/Paris       # used to display times
 
 server:
-  host: 0.0.0.0              # inside the container; only publish it on 127.0.0.1
+  # Inside the container. Publish it on 127.0.0.1, or on the internal address when the reverse
+  # proxy runs on another machine: auth.password is then mandatory. See deployment.md.
+  host: 0.0.0.0
   port: 8090
   # Host names that requests may use, without port. Any other is refused. Add the public name
-  # served by the reverse proxy.
+  # served by the reverse proxy. Keep 127.0.0.1: the health check of the container uses it.
   allowed_hosts: [localhost, 127.0.0.1]
 
 auth:

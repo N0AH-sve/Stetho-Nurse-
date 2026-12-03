@@ -14,8 +14,8 @@ off, since NURSE cannot ask for a person.
 - [ ] 4. First complete module: `gateway`, from files to its result
 - [ ] 5. API and status page, starting with the completed API contract
 - [ ] 6. Other base modules: platforms, scheduler, cron jobs and Kanban
-- [ ] 7. Discord alerts (**deferred** on 2026-11-27: steps 8 and 9 come first)
+- [x] 7. Discord alerts (deferred on 2026-11-27, done on 2026-12-01)
 - [ ] 8. NURSE without execution: prove that it refuses invalid requests
 - [ ] 9. Manual actions, then automatic ones
 - [ ] 10. Sessions and known weaknesses
-- [ ] 11. Deployment and acceptance tests
+- [ ] 11. Deployment and acceptance tests (**brought forward** on 2026-12-03, phase by phase: see [deployment](features/deployment.md))
