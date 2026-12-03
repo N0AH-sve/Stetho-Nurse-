@@ -27,12 +27,22 @@ from stetho.modules.weaknesses.rules import (
     memory_status,
     size_status,
 )
+from stetho.modules.weaknesses.scan import Folder, FolderScanner, Measure, Target, in_background
 from stetho.results import Item, SensorOutcome, SensorResult, Status, worst_status
 from stetho.sizes import size_text
 from stetho.sources import Sleep
 
 _PROC = Path("/proc")
 _STATE_DB = "state.db"
+_LEDGER = "skills/.curator_ledger.jsonl"
+_BACKUPS = "skills/.curator_backups"
+# The folders measured in each profile: check, folder, and the start of its thresholds.
+_FOLDERS = (
+    ("cron_output_size", "cron/output", "cron_output"),
+    ("skills_backups_size", _BACKUPS, "skills_backups"),
+    ("sessions_dir_size", "sessions", "sessions_dir"),
+    ("logs_size", "logs", "logs"),
+)
 
 
 # What a measure gives: its status, its sentence and what to do. None: nothing to check.
@@ -53,13 +63,25 @@ class WeaknessesSensor:
 
     id = MODULE
 
-    def __init__(self, config: Config, translator: Translator, proc: Path = _PROC) -> None:
+    def __init__(
+        self,
+        config: Config,
+        translator: Translator,
+        proc: Path = _PROC,
+        start: Callable[[Callable[[], None]], None] = in_background,
+    ) -> None:
         self._config = config
         self._translator = translator
         self._proc = proc
         self._rules: Rules = load_rules(config.modules.weaknesses.overrides)  # may raise
         self._profiles: ProfileReader[str] = ProfileReader(
             config.hermes, MODULE, lambda _: (), marker=_STATE_DB
+        )
+        self._scanner = FolderScanner(
+            config.hermes.data_dir,
+            self._rules.scan_every,
+            self._rules.scan_budget_seconds,
+            start=start,
         )
 
     @property
@@ -122,7 +144,45 @@ class WeaknessesSensor:
                 self._text("check.jobs_file_owner", profile=name),
                 partial(self._owner, data_dir, prefix),
             )
+        folders = self._folders([profile for profile, _ in profiles])
+        scan = self._scanner.results([target for target, _, _ in folders], now)
+        for target, label, threshold in folders:
+            if target.key not in scan.measures:
+                continue  # not measured yet: it appears after the first measure
+            if scan.stale:
+                checks.append(
+                    _Check(target.key, label, Status.UNKNOWN, self._text("summary.stale"), None)
+                )
+                continue
+            found = scan.measures[target.key]
+            if isinstance(found, Anomaly):
+                anomalies.append(found)
+            measure(target.key, label, partial(self._folder, found, threshold, target))
         return SensorOutcome(self._result(checks, bool(global_anomalies), now), tuple(anomalies))
+
+    def _folders(self, profiles: list[str]) -> list[tuple[Target, str, str]]:
+        """Each folder to measure, its label and the start of its thresholds."""
+        folders = []
+        for profile in profiles:
+            prefix = home_prefix(profile)
+            name = self._profile(profile)
+            for check, folder, threshold in _FOLDERS:
+                folders.append(
+                    (
+                        Target(f"{check}/{profile}", f"{prefix}{folder}"),
+                        self._text(f"check.{check}", profile=name),
+                        threshold,
+                    )
+                )
+            for folder in self._rules.other_dirs:
+                folders.append(
+                    (
+                        Target(f"other_dirs_size/{profile}/{folder}", f"{prefix}{folder}"),
+                        self._text("check.other_dirs_size", profile=name, folder=folder),
+                        "other_dir",
+                    )
+                )
+        return folders
 
     # --- One function per kind of check -------------------------------------------------------
 
@@ -189,6 +249,47 @@ class WeaknessesSensor:
             status, summary = Status.OK, self._text("summary.owner_same", owner=owner.file_uid)
         advice = None if status is Status.OK else self._text("advice.owner")
         return status, summary, advice
+
+    def _folder(self, found: Measure, threshold: str, target: Target) -> _Found | None:
+        ledger = None
+        if threshold == "skills_backups":
+            # The journal counts even without snapshots: it grows by itself.
+            prefix = target.source.removesuffix(_BACKUPS)
+            ledger = file_size(self._config.hermes.data_dir, f"{prefix}{_LEDGER}")
+            if found is None and ledger is not None:
+                found = Folder(size=0, complete=True)
+        if found is None:
+            return None  # no folder: nothing has grown
+        if not isinstance(found, Folder):
+            raise UnreadableError  # its anomaly is already counted
+        size = found.size + (ledger or 0)
+        status = size_status(size, threshold, self._rules)
+        if (
+            ledger is not None
+            and status is Status.OK
+            and ledger > self._rules.mib("skills_ledger_warn_mib")
+        ):
+            status = Status.WARN
+        busy = threshold == "cron_output" and (
+            found.busiest_files > self._rules.thresholds["cron_output_warn_files"]
+        )
+        if busy and status is Status.OK:
+            status = Status.WARN
+        text = self._size(size)
+        if busy:
+            key = "summary.busy_job" if found.busiest else "summary.busy_hidden_job"
+            text = self._text(key, size=text, job=found.busiest or "", count=found.busiest_files)
+        elif ledger is not None:
+            text = self._text("summary.with_ledger", size=text, ledger=self._size(ledger))
+        elif threshold == "logs" and status is not Status.OK and found.biggest_file:
+            text = self._text("summary.biggest_file", size=text, file=found.biggest_file)
+        if not found.complete:
+            if status is Status.OK:
+                # A lower bound under the thresholds says nothing.
+                return Status.UNKNOWN, self._text("summary.partial", size=text), None
+            text = self._text("summary.at_least", size=text)
+        advice = None if status is Status.OK else self._text(f"advice.{threshold}")
+        return status, text, advice
 
     # --- The card ------------------------------------------------------------------------------
 

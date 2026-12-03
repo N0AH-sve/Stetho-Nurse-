@@ -434,6 +434,11 @@ weaknesses:
     state_db_size: "Base de sesiones · {profile}"
     wal_size: "Diario de {database} · {profile}"
     jobs_file_owner: "Propietario del archivo de tareas · {profile}"
+    cron_output_size: "Salidas de las tareas · {profile}"
+    skills_backups_size: "Copias de los skills · {profile}"
+    sessions_dir_size: "Carpeta de sesiones · {profile}"
+    logs_size: "Logs · {profile}"
+    other_dirs_size: "Carpeta {folder} · {profile}"
   summary:
     all_fine: "No se ha detectado ningún punto débil ({count} comprobaciones)"
     incomplete: "Algunas comprobaciones no se han podido hacer"
@@ -449,6 +454,13 @@ weaknesses:
     owner_same: "Pertenece al propietario de su carpeta ({owner})"
     owner_differs: "Pertenece a {owner} en lugar de {expected}: puede que el planificador ya no pueda leerlo"
     owner_cannot_read: "Su propietario no puede leerlo: puede que el planificador ya no pueda leerlo"
+    busy_job: "{size} · la tarea {job} guarda {count} archivos"
+    busy_hidden_job: "{size} · una tarea guarda {count} archivos"
+    with_ledger: "{size}, diario {ledger}"
+    biggest_file: "{size} · archivo más grande {file}"
+    partial: "Al menos {size}: medida interrumpida"
+    at_least: "Al menos {size}"
+    stale: "Sin medir últimamente: la medida está bloqueada o no puede empezar"
   advice:
     check_access: "Comprueba que STETHO puede leer los datos de Hermes."
     disk: "Busca la carpeta que ha crecido y libera espacio en el servidor, por ejemplo con docker system df. Con el disco lleno, Hermes ya no puede guardar sus sesiones ni sus tareas."
@@ -457,6 +469,11 @@ weaknesses:
     state_db: "Comprueba que sessions.auto_prune está activo en la configuración de Hermes, o ejecuta hermes sessions prune. El espacio solo vuelve al disco tras un VACUUM. Una base demasiado grande ralentiza Hermes y llena el disco."
     wal: "Espera una pasada: a menudo se vacía solo. Si sigue grande, busca una herramienta que mantenga la base abierta y reinicia el gateway como último recurso."
     owner: "Devuelve el archivo al propietario de su carpeta y ejecuta siempre los comandos hermes con el usuario de Hermes, nunca como root."
+    cron_output: "Revisa cron.output_retention en la configuración de Hermes (50 por defecto) y borra las salidas antiguas de la tarea afectada, después de leerlas si hace falta."
+    skills_backups: "Busca una carpeta pesada dentro de un skill (entorno de Python, node_modules) y guarda las 2 últimas instantáneas, borrando las demás. Nunca borres el diario sin copia: sirve de registro."
+    sessions_dir: "Comprueba que sessions.auto_prune está activo en la configuración de Hermes, o ejecuta hermes sessions prune: también borra estos archivos."
+    logs: "Hermes rota sus propios logs: otra cosa escribe aquí. Busca quién escribe el archivo más grande y bórralo si ya no sirve."
+    other_dir: "Revisa qué contiene la carpeta. Hermes nunca la limpia. Una caché de navegador se puede vaciar con Hermes parado."
 alerts:
   title: "STETHO · Hermes"
   line:

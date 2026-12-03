@@ -57,6 +57,18 @@ WEAKNESSES_THRESHOLDS = (
     "state_db_critical_mib",
     "wal_warn_mib",
     "wal_critical_mib",
+    "cron_output_warn_mib",
+    "cron_output_warn_files",
+    "cron_output_critical_mib",
+    "skills_backups_warn_mib",
+    "skills_ledger_warn_mib",
+    "skills_backups_critical_mib",
+    "sessions_dir_warn_mib",
+    "sessions_dir_critical_mib",
+    "logs_warn_mib",
+    "logs_critical_mib",
+    "other_dir_warn_mib",
+    "other_dir_critical_mib",
 )
 
 

@@ -434,6 +434,11 @@ weaknesses:
     state_db_size: "Base des sessions · {profile}"
     wal_size: "Journal de {database} · {profile}"
     jobs_file_owner: "Propriétaire du fichier des tâches · {profile}"
+    cron_output_size: "Sorties des tâches · {profile}"
+    skills_backups_size: "Sauvegardes des skills · {profile}"
+    sessions_dir_size: "Dossier des sessions · {profile}"
+    logs_size: "Logs · {profile}"
+    other_dirs_size: "Dossier {folder} · {profile}"
   summary:
     all_fine: "Aucun point faible détecté ({count} contrôles)"
     incomplete: "Certains contrôles n'ont pas pu être faits"
@@ -449,6 +454,13 @@ weaknesses:
     owner_same: "Appartient au propriétaire de son dossier ({owner})"
     owner_differs: "Appartient à {owner} au lieu de {expected} : le planificateur ne peut peut-être plus le lire"
     owner_cannot_read: "Son propriétaire ne peut pas le lire : le planificateur ne peut peut-être plus le lire"
+    busy_job: "{size} · la tâche {job} garde {count} fichiers"
+    busy_hidden_job: "{size} · une tâche garde {count} fichiers"
+    with_ledger: "{size}, journal {ledger}"
+    biggest_file: "{size} · plus gros fichier {file}"
+    partial: "Au moins {size} : mesure interrompue"
+    at_least: "Au moins {size}"
+    stale: "Pas mesuré récemment : la mesure est bloquée ou ne peut pas démarrer"
   advice:
     check_access: "Vérifiez que STETHO peut lire les données de Hermes."
     disk: "Trouvez le dossier qui a grossi, puis libérez de la place sur le serveur, par exemple avec docker system df. Quand le disque est plein, Hermes ne peut plus enregistrer ses sessions ni ses tâches."
@@ -457,6 +469,11 @@ weaknesses:
     state_db: "Vérifiez que sessions.auto_prune est actif dans la configuration de Hermes, ou lancez hermes sessions prune. La place n'est rendue au disque qu'après un VACUUM. Une base trop grosse ralentit Hermes et remplit le disque."
     wal: "Attendez un passage : il se vide souvent seul. S'il reste gros, cherchez un outil qui garde la base ouverte, puis redémarrez le gateway en dernier recours."
     owner: "Rendez le fichier au propriétaire de son dossier, puis lancez toujours les commandes hermes avec l'utilisateur de Hermes, jamais en root."
+    cron_output: "Vérifiez cron.output_retention dans la configuration de Hermes (50 par défaut), puis supprimez les anciennes sorties de la tâche concernée, après les avoir lues si besoin."
+    skills_backups: "Cherchez un dossier lourd dans un skill (environnement Python, node_modules), puis gardez les 2 derniers instantanés et supprimez les autres. Ne supprimez jamais le journal sans sauvegarde : il sert de trace."
+    sessions_dir: "Vérifiez que sessions.auto_prune est actif dans la configuration de Hermes, ou lancez hermes sessions prune : il supprime aussi ces fichiers."
+    logs: "Hermes fait tourner ses propres logs : autre chose écrit ici. Trouvez qui écrit le plus gros fichier, puis supprimez-le s'il ne sert plus."
+    other_dir: "Vérifiez ce que contient le dossier. Hermes ne le nettoie jamais. Un cache de navigateur peut être vidé, Hermes arrêté."
 alerts:
   title: "STETHO · Hermes"
   line:

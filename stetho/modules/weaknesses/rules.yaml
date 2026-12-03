@@ -22,6 +22,34 @@ thresholds:
   # (hermes_state_wal.py), 256 MiB is STETHO's.
   wal_warn_mib: 64
   wal_critical_mib: 256
+  # Outputs of the scheduled jobs of each profile: Hermes keeps 50 files per job
+  # (cron.output_retention); more than 60 means the cleaning does not run (STETHO).
+  cron_output_warn_mib: 1024
+  cron_output_warn_files: 60
+  cron_output_critical_mib: 5120
+  # Snapshots and journal of the skills curator of each profile (STETHO). The critical
+  # threshold applies to both together.
+  skills_backups_warn_mib: 1024
+  skills_ledger_warn_mib: 200
+  skills_backups_critical_mib: 5120
+  # Transcripts of the sessions of each profile (STETHO).
+  sessions_dir_warn_mib: 2048
+  sessions_dir_critical_mib: 10240
+  # Logs of each profile: Hermes rotates them and keeps them under 100 MiB (STETHO).
+  logs_warn_mib: 500
+  logs_critical_mib: 2048
+  # Each folder of other_dirs, in each profile (STETHO).
+  other_dir_warn_mib: 2048
+  other_dir_critical_mib: 10240
+
+# How often the folders above are measured, and the most time one measure may take. A measure
+# cut short shows what it found as a lower bound.
+scan:
+  every_minutes: 30
+  time_budget_seconds: 20
+
+# Other folders that Hermes never cleans, relative to the home of each profile.
+other_dirs: [browser-profile, plugin-data]
 
 # File systems on which SQLite in WAL mode can corrupt a database (hermes_state_wal.py).
 network_filesystems: [nfs, nfs4, cifs, smb3, smbfs, fuse.sshfs, 9p, ceph, glusterfs, fuse.glusterfs]

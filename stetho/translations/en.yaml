@@ -434,6 +434,11 @@ weaknesses:
     state_db_size: "Session database · {profile}"
     wal_size: "Journal of {database} · {profile}"
     jobs_file_owner: "Owner of the job file · {profile}"
+    cron_output_size: "Outputs of the jobs · {profile}"
+    skills_backups_size: "Backups of the skills · {profile}"
+    sessions_dir_size: "Session folder · {profile}"
+    logs_size: "Logs · {profile}"
+    other_dirs_size: "Folder {folder} · {profile}"
   summary:
     all_fine: "No known weakness found ({count} checks)"
     incomplete: "Some checks could not be made"
@@ -449,6 +454,13 @@ weaknesses:
     owner_same: "Belongs to the owner of its folder ({owner})"
     owner_differs: "Belongs to {owner} instead of {expected}: the scheduler may no longer read it"
     owner_cannot_read: "Its owner cannot read it: the scheduler may no longer read it"
+    busy_job: "{size} · job {job} keeps {count} files"
+    busy_hidden_job: "{size} · one job keeps {count} files"
+    with_ledger: "{size}, journal {ledger}"
+    biggest_file: "{size} · largest file {file}"
+    partial: "At least {size}: measure cut short"
+    at_least: "At least {size}"
+    stale: "Not measured lately: the measure is blocked or cannot start"
   advice:
     check_access: "Check that STETHO can read the data of Hermes."
     disk: "Find the folder that grew, then free some space on the server, for example with docker system df. When the disk is full, Hermes can no longer save its sessions and jobs."
@@ -457,6 +469,11 @@ weaknesses:
     state_db: "Check that sessions.auto_prune is on in the settings of Hermes, or run hermes sessions prune. The space comes back to the disk only after a VACUUM. A large database slows Hermes down and fills the disk."
     wal: "Wait for one pass: it often empties by itself. If it stays large, look for a tool that keeps the database open, then restart the gateway as a last resort."
     owner: "Give the file back to the owner of its folder, then always run hermes commands as the user of Hermes, never as root."
+    cron_output: "Check cron.output_retention in the settings of Hermes (50 by default), then remove the old outputs of the job concerned, after reading them if needed."
+    skills_backups: "Look for a heavy folder inside a skill (Python environment, node_modules), then keep the 2 latest snapshots and remove the others. Never remove the journal without a backup: it is a trace."
+    sessions_dir: "Check that sessions.auto_prune is on in the settings of Hermes, or run hermes sessions prune: it removes these files too."
+    logs: "Hermes rotates its own logs, so something else writes here. Find who writes the largest file, then remove it if it is no longer useful."
+    other_dir: "Check what the folder holds. Hermes never cleans it. A browser cache can be emptied with Hermes stopped."
 alerts:
   title: "STETHO · Hermes"
   line:
