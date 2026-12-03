@@ -634,8 +634,9 @@ components:
           enum: [cron_job, kanban_task, null]
         auto:
           description: >
-            True when NURSE would run this action now if STETHO asks for it without a person:
-            the switch of automatic actions is on, the action allows it, and nothing suspends it.
+            True when the switch of automatic actions is on, the action allows it, and nothing
+            suspends it. Not a promise: NURSE still checks each request, and may refuse it as busy,
+            too soon or over a limit.
           type: boolean
         restart: { type: boolean }
 

@@ -291,8 +291,15 @@ origin. Their buttons are never concerned. `manual_actions` must be true too, si
 can run a command.
 
 NURSE does not decide **when** to ask: that is [STETHO's part](api.md#actions), which this
-page does not describe. **Limit:** a suspension is read from the actions that the state still
-lists, the last 80, so more actions than that within the hour would forget it.
+page does not describe.
+
+- **The suspension is read from the 80 last ended actions** that the state keeps. So that none
+  can leave it within the hour, NURSE **does not start** with `auto_actions` true and
+  `max_actions_per_hour` above 80.
+- **A doubtful entry lasts long:** an `unverified` result whose date cannot be read, or lies in
+  the future, suspends until it leaves those 80 actions, which may take days.
+- **Deploying:** STETHO reads the summary strictly, so a STETHO that knows `auto` offers no button
+  while NURSE still writes the old summary. Update NURSE first.
 
 ## Catalogue summary
 
@@ -307,9 +314,9 @@ and readable by the group.
 | `restart_allowed_at` | Until when a restart is [too soon](#checks-in-order), or null. The page shows it as a countdown; NURSE stays the one that decides |
 | `actions` | For each action of the catalogue: `code`, `label`, `target` (`cron_job`, `kanban_task` or null), `auto` and `restart`. Never a command, a user, a pattern or a limit |
 
-`auto` is true when NURSE would run the action now if STETHO asked for it **without a person**:
-`auto_actions` is true, the action allows it, and nothing [suspends](#automatic-requests) it. It
-changes nothing for the buttons.
+`auto` is true when `auto_actions` is true, the action allows it, and nothing
+[suspends](#automatic-requests) it. **It is not a promise:** each request is still checked, and
+refused when busy, too soon or over a limit. It changes nothing for the buttons.
 
 - It is written at the first pass, then every 30 s, also during a long action, and as soon as an
   action starts.

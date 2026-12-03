@@ -1,19 +1,20 @@
 """Actions that STETHO asks for without a person: when NURSE accepts them, and when it stops."""
 
 import json
+import re
 from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
-from test_nurse_reception import ACTIONS, EPOCH, NOW, answer, check_schema, log, result
+from test_nurse_reception import ACTIONS, NOW, ROOT, answer, check_schema, log, result
 from test_nurse_wiring import Execution, Nurse
 
-from nurse import records
 from nurse.execution import Outcome
 from nurse.reception import AUTO_SUSPENSION, auto_suspended, summary
-from nurse.records import State
+from nurse.records import LOG_ACTIONS, State
+from nurse.settings import MAX_ACTIONS_WITH_AUTO, SettingsError, load_settings
 
 RESTART: dict[str, Any] = {"action": "RESTART_GATEWAY", "target": None, "origin": "auto"}
 UNVERIFIED = Outcome("unverified", exit_code=0, output_excerpt=None, verified=False)
@@ -234,5 +235,53 @@ def test_an_action_that_does_not_allow_it_is_never_automatic_in_the_summary() ->
     document = summary(allowed, state, NOW, auto_actions=True)
 
     assert not any(item["auto"] for item in document["actions"])
-    assert EPOCH > 0
-    assert records.SUMMARY_NAME == "_catalogue.json"
+
+
+# --- The checks that a manual request has too ---------------------------------------------------
+
+
+def test_an_automatic_request_is_checked_in_hermes_like_a_manual_one(tmp_path: Path) -> None:
+    nurse = Nurse(tmp_path, auto=True)
+    nurse.reception._check_hermes = lambda *_: "not_relevant"  # as Hermes would
+
+    ask(nurse, "rx-1", **RESTART)
+
+    assert result(tmp_path)["refusal_reason"] == "not_relevant"
+    assert nurse.waiting == []
+
+
+def test_an_automatic_request_cannot_be_replayed(tmp_path: Path) -> None:
+    nurse = Nurse(tmp_path, auto=True)
+    ask(nurse, "rx-1", **RESTART)
+    nurse.finish()
+    first = result(tmp_path)
+
+    nurse.moment += timedelta(minutes=3)
+    ask(nurse, "rx-1", **RESTART)
+
+    assert result(tmp_path) == first
+    assert len(nurse.state().launches) == 1
+
+
+def test_a_cap_that_the_suspension_could_not_follow_stops_nurse_with_the_switch_on() -> None:
+    assert MAX_ACTIONS_WITH_AUTO <= LOG_ACTIONS  # what the state keeps covers the cap
+
+
+@pytest.mark.parametrize(
+    ("auto", "cap", "accepted"),
+    [("true", 80, True), ("true", 81, False), ("false", 100, True)],
+)
+def test_the_cap_of_an_hour_must_fit_the_state_while_actions_may_run_by_themselves(
+    tmp_path: Path, auto: str, cap: int, accepted: bool
+) -> None:
+    text = (ROOT / "config" / "nurse.example.toml").read_text("utf-8")
+    text = text.replace("auto_actions = false", f"auto_actions = {auto}")
+    text = re.sub(r"max_actions_per_hour = \d+", f"max_actions_per_hour = {cap}", text)
+    path = tmp_path / "nurse.toml"
+    path.write_text(text)
+
+    if accepted:
+        assert load_settings(path).max_actions_per_hour == cap
+    else:
+        with pytest.raises(SettingsError, match="at most 80 while auto_actions is true"):
+            load_settings(path)

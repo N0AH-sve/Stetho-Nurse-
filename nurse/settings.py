@@ -207,10 +207,19 @@ def _check_separate(settings: Settings) -> None:
         raise SettingsError("paths.actions_file: must be outside the other folders")
 
 
+# The suspension of automatic actions is read from the last ended actions that the state keeps: a
+# cap above their number could push an unverified one out within the hour.
+MAX_ACTIONS_WITH_AUTO = 80
+
+
 def load_settings(path: Path) -> Settings:
     root = _Table(_read_toml(path), "")
     auto_actions = root.flag("auto_actions")
     maximum = root.number("max_actions_per_hour", 1, 100)
+    if auto_actions and maximum > MAX_ACTIONS_WITH_AUTO:
+        raise SettingsError(
+            f"max_actions_per_hour: at most {MAX_ACTIONS_WITH_AUTO} while auto_actions is true"
+        )
     manual_actions = root.flag("manual_actions")
     hermes = root.table("hermes")
     container = hermes.text("container", _CONTAINER)
