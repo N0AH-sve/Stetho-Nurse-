@@ -7,7 +7,8 @@
 auto_actions = false
 # Switch for the actions asked by a person. While false, NURSE runs nothing.
 manual_actions = false
-# Total cap over all actions, whatever their origin: from 1 to 100 per hour.
+# Total cap over all actions, whatever their origin: from 1 to 100 per hour,
+# at most 79 while auto_actions is true.
 max_actions_per_hour = 7
 
 [hermes]

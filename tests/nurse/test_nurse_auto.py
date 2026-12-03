@@ -237,6 +237,21 @@ def test_an_action_that_does_not_allow_it_is_never_automatic_in_the_summary() ->
     assert not any(item["auto"] for item in document["actions"])
 
 
+def test_an_action_that_an_interruption_left_unanswered_suspends_them(tmp_path: Path) -> None:
+    nurse = Nurse(tmp_path, auto=True)
+    nurse.send("rx-1", action="RESTART_GATEWAY", target=None, origin="manual")
+
+    later = Nurse(tmp_path, auto=True)  # NURSE starts again: the action never ended
+    later.moment += timedelta(minutes=5)
+    later.reception.recover()
+    ask(later, "rx-2", **RESTART)
+
+    assert result(tmp_path, "rx-1")["status"] == "unverified"
+    assert result(tmp_path, "rx-2")["refusal_reason"] == "auto_disabled"
+    assert later.waiting == []
+    assert autos(tmp_path)["RESTART_GATEWAY"] is False
+
+
 # --- The checks that a manual request has too ---------------------------------------------------
 
 
@@ -264,12 +279,12 @@ def test_an_automatic_request_cannot_be_replayed(tmp_path: Path) -> None:
 
 
 def test_a_cap_that_the_suspension_could_not_follow_stops_nurse_with_the_switch_on() -> None:
-    assert MAX_ACTIONS_WITH_AUTO <= LOG_ACTIONS  # what the state keeps covers the cap
+    assert MAX_ACTIONS_WITH_AUTO < LOG_ACTIONS  # an unverified action outlives the cap
 
 
 @pytest.mark.parametrize(
     ("auto", "cap", "accepted"),
-    [("true", 80, True), ("true", 81, False), ("false", 100, True)],
+    [("true", 79, True), ("true", 80, False), ("false", 100, True)],
 )
 def test_the_cap_of_an_hour_must_fit_the_state_while_actions_may_run_by_themselves(
     tmp_path: Path, auto: str, cap: int, accepted: bool
@@ -283,5 +298,5 @@ def test_the_cap_of_an_hour_must_fit_the_state_while_actions_may_run_by_themselv
     if accepted:
         assert load_settings(path).max_actions_per_hour == cap
     else:
-        with pytest.raises(SettingsError, match="at most 80 while auto_actions is true"):
+        with pytest.raises(SettingsError, match="at most 79 while auto_actions is true"):
             load_settings(path)

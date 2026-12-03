@@ -41,7 +41,7 @@ quotes a value.
 | Setting | Rule |
 | --- | --- |
 | `auto_actions` | True or false: the switch of all automatic actions |
-| `max_actions_per_hour` | 1 to 100, over all actions, whatever their origin |
+| `max_actions_per_hour` | 1 to 100, over all actions, whatever their origin. At most 79 while `auto_actions` is true: see [automatic requests](#automatic-requests) |
 | `manual_actions` | True or false: the switch of the actions asked by a person. While false, nothing is run |
 | `hermes.container` | A Docker name: it becomes part of a path of the Docker API |
 | `docker.proxy_url` | `http://host:port` with a port above 0, nothing else: no socket, credentials, path or query |
@@ -293,9 +293,10 @@ can run a command.
 NURSE does not decide **when** to ask: that is [STETHO's part](api.md#actions), which this
 page does not describe.
 
-- **The suspension is read from the 80 last ended actions** that the state keeps. So that none
-  can leave it within the hour, NURSE **does not start** with `auto_actions` true and
-  `max_actions_per_hour` above 80.
+- **The suspension is read from the 80 last ended actions** that the state keeps. An
+  `unverified` one stays among them while at most 79 actions end after it. So that it cannot
+  leave them within the hour, NURSE **does not start** with `auto_actions` true and
+  `max_actions_per_hour` above 79.
 - **A doubtful entry lasts long:** an `unverified` result whose date cannot be read, or lies in
   the future, suspends until it leaves those 80 actions, which may take days.
 - **Deploying:** STETHO reads the summary strictly, so a STETHO that knows `auto` offers no button
