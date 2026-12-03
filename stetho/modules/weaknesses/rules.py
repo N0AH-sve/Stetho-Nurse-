@@ -3,6 +3,7 @@
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import timedelta
 from pathlib import Path
 
 from stetho.config import WEAKNESSES_THRESHOLDS as THRESHOLDS
@@ -15,12 +16,20 @@ _MIB = 1024 * 1024
 _FILESYSTEM = re.compile(r"[a-z0-9][a-z0-9._-]{0,31}")
 _MAX_PERCENT = 100
 _PERCENTS = {name for name in THRESHOLDS if name.endswith("_percent")}
+_KEYS = {"thresholds", "network_filesystems", "scan", "other_dirs"}
+_FOLDER_PART = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,63}")
+_MAX_FOLDERS = 20
+_MAX_EVERY_MINUTES = 24 * 60
+_MAX_BUDGET_SECONDS = 300
 
 
 @dataclass(frozen=True)
 class Rules:
     thresholds: Mapping[str, int]
     network_filesystems: frozenset[str]
+    scan_every: timedelta
+    scan_budget_seconds: int
+    other_dirs: tuple[str, ...]
 
     def mib(self, name: str) -> int:
         return self.thresholds[name] * _MIB
@@ -28,8 +37,8 @@ class Rules:
 
 def load_rules(overrides: Mapping[str, int] | None = None, path: Path = _RULES_FILE) -> Rules:
     document = load_yaml(path)
-    if not isinstance(document, dict) or document.keys() != {"thresholds", "network_filesystems"}:
-        raise RulesError("weaknesses: expected thresholds and network_filesystems")
+    if not isinstance(document, dict) or document.keys() != _KEYS:
+        raise RulesError("weaknesses: expected " + ", ".join(sorted(_KEYS)))
     thresholds = document["thresholds"]
     if not isinstance(thresholds, dict) or set(thresholds) != set(THRESHOLDS):
         raise RulesError("weaknesses: invalid thresholds")
@@ -53,6 +62,12 @@ def load_rules(overrides: Mapping[str, int] | None = None, path: Path = _RULES_F
         ("state_db_warn_mib", "state_db_critical_mib"),
         ("wal_warn_mib", "wal_critical_mib"),
         ("disk_warn_used_percent", "disk_critical_used_percent"),
+        ("cron_output_warn_mib", "cron_output_critical_mib"),
+        ("skills_backups_warn_mib", "skills_backups_critical_mib"),
+        ("skills_ledger_warn_mib", "skills_backups_critical_mib"),
+        ("sessions_dir_warn_mib", "sessions_dir_critical_mib"),
+        ("logs_warn_mib", "logs_critical_mib"),
+        ("other_dir_warn_mib", "other_dir_critical_mib"),
     ):
         if values[warn] > values[critical]:
             raise RulesError(f"weaknesses: {warn} is above {critical}")
@@ -63,7 +78,32 @@ def load_rules(overrides: Mapping[str, int] | None = None, path: Path = _RULES_F
         or not all(isinstance(name, str) and _FILESYSTEM.fullmatch(name) for name in names)
     ):
         raise RulesError("weaknesses: invalid network_filesystems")
-    return Rules(values, frozenset(names))
+    every, budget = _scan(document["scan"])
+    return Rules(values, frozenset(names), every, budget, _other_dirs(document["other_dirs"]))
+
+
+def _scan(scan: object) -> tuple[timedelta, int]:
+    if not isinstance(scan, dict) or scan.keys() != {"every_minutes", "time_budget_seconds"}:
+        raise RulesError("weaknesses: scan expects every_minutes and time_budget_seconds")
+    every, budget = scan["every_minutes"], scan["time_budget_seconds"]
+    for value, highest in ((every, _MAX_EVERY_MINUTES), (budget, _MAX_BUDGET_SECONDS)):
+        if not isinstance(value, int) or isinstance(value, bool) or not 1 <= value <= highest:
+            raise RulesError("weaknesses: invalid scan setting")
+    return timedelta(minutes=every), budget
+
+
+def _other_dirs(folders: object) -> tuple[str, ...]:
+    """Relative folder names: no absolute path, no `..`, no hidden first part."""
+    if not isinstance(folders, list) or len(folders) > _MAX_FOLDERS:
+        raise RulesError("weaknesses: invalid other_dirs")
+    for folder in folders:
+        if not isinstance(folder, str) or not all(
+            _FOLDER_PART.fullmatch(part) for part in folder.split("/")
+        ):
+            raise RulesError("weaknesses: invalid other_dirs")
+    if len(set(folders)) != len(folders):
+        raise RulesError("weaknesses: repeated other_dirs")
+    return tuple(folders)
 
 
 def disk_status(free: int, total: int, rules: Rules) -> Status:
@@ -90,7 +130,7 @@ def memory_status(available: int, total: int, rules: Rules) -> Status:
 
 
 def size_status(size: int, name: str, rules: Rules) -> Status:
-    """`name` is `state_db` or `wal`: more than the threshold is a problem."""
+    """`name` is the start of a pair of thresholds in MiB: more than the threshold is a problem."""
     if size > rules.mib(f"{name}_critical_mib"):
         return Status.CRITICAL
     if size > rules.mib(f"{name}_warn_mib"):

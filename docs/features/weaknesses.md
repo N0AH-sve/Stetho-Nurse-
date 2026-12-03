@@ -1,8 +1,8 @@
 # Known weaknesses
 
-> Status: first batch implemented (disk, memory, file system, session databases, journals, owner
-> of the job file), from made-up folders. **Never tried on a real installation.** The other checks
-> and the 7-day history come in the next changes. The "Weaknesses" tab and
+> Status: disk, memory, file system, session databases, journals, owner of the job file and
+> folder sizes implemented, from made-up folders. **Never tried on a real installation.**
+> `restart_loop`, `delivery_backlog` and the 7-day history come in the next changes. The "Weaknesses" tab and
 > `GET /api/v1/weaknesses` of the specification come with the history; until then the measures
 > are on the card and in `GET /api/v1/sensors/weaknesses`.
 
@@ -14,8 +14,8 @@ Nothing is written and no action is offered: the card only says what to check.
 ## Measures
 
 `stetho/modules/weaknesses/reader.py` takes every measure. **No file of Hermes is opened:** files
-are measured with `lstat`, the disk with `statvfs`. Only `/proc/meminfo` and `/proc/mounts` are
-read, at most 1 MiB each.
+are measured with `lstat`, the disk with `statvfs`, and folders are listed. Only `/proc/meminfo`
+and `/proc/mounts` are read, at most 1 MiB each.
 
 | Check | Item | Measure |
 | --- | --- | --- |
@@ -25,6 +25,11 @@ read, at most 1 MiB each.
 | `state_db_size` | One per profile | Size of `state.db` |
 | `wal_size` | One per profile and database | Size of the `-wal` file of `state.db`, `kanban.db`, `cron/executions.db` and `cron/deliveries.db` |
 | `jobs_file_owner` | One per profile | Owner and mode of `cron/jobs.json`, and owner of its folder |
+| `cron_output_size` | One per profile | Size of `cron/output/`, and the job folder holding the most files |
+| `skills_backups_size` | One per profile | Size of `skills/.curator_backups/` plus `skills/.curator_ledger.jsonl` |
+| `sessions_dir_size` | One per profile | Size of `sessions/` |
+| `logs_size` | One per profile | Size of `logs/`, and its largest file |
+| `other_dirs_size` | One per profile and folder | Size of each folder of `other_dirs` in `rules.yaml`: `browser-profile/` and `plugin-data/` |
 
 - The profiles are those of the [gateway](gateway.md), found by their `state.db`.
 - A missing database or job file gives no item: there is nothing to check. A database without a
@@ -35,6 +40,15 @@ read, at most 1 MiB each.
 - **Limit:** the memory is that of the server. A memory limit of the Hermes container is not seen.
 - **Limit:** the owner is compared to that of the `cron` folder. A folder that has changed owner
   too is not noticed.
+- **Folders** are measured in the background, every 30 minutes and in 20 s at most (`scan` in
+  `rules.yaml`), so that a reading never waits for them. A new folder or profile is measured at
+  the next reading. Their items appear after the first measure.
+- A folder measure adds the sizes of everything below it, as `ls -l` shows them, with `lstat`. It
+  never follows a link and never enters another file system mounted inside.
+- **A measure cut short** (time out, or a part that cannot be listed) is a lower bound: "At least
+  {size}" when it already passes a threshold, else `unknown`, never `ok`.
+- A job folder is named only if it looks like a job identifier, a log file only if its name is
+  plain. Otherwise the text says "one job" or names no file.
 - **Limit:** on a network disk that stops answering, a measure can block. The time limit of each
   sensor bounds the pass, not the blocked call.
 
@@ -52,6 +66,11 @@ name or an inconsistent pair stops STETHO at start.
 | `state.db` | More than 1 GiB | More than 4 GiB |
 | `-wal` | More than 64 MiB (Hermes) | More than 256 MiB (STETHO) |
 | Job file | — | Its owner differs from that of its folder, or cannot read it |
+| Job outputs | More than 1 GiB, or more than 60 files for one job (Hermes keeps 50) | More than 5 GiB |
+| Skills backups | More than 1 GiB, or journal over 200 MiB | More than 5 GiB, both together |
+| `sessions/` | More than 2 GiB | More than 10 GiB |
+| `logs/` | More than 500 MiB | More than 2 GiB |
+| Other folders | More than 2 GiB | More than 10 GiB |
 
 ## The card
 
@@ -71,6 +90,12 @@ name or an inconsistent pair stops STETHO at start.
 - **One function per check** (2026-12-03). The specification describes generic measure types in
   `rules.yaml`, so that a check could be added in YAML only. Each check is code instead, tested on
   its own; `rules.yaml` holds the thresholds and the network file systems.
+- **Scan settings and other folders in `rules.yaml`** (2026-12-03). The specification puts the
+  list of other folders in the configuration; it lives next to the thresholds instead, so that
+  `stetho.yaml` gains no required setting. Each folder is relative to the home of a profile.
+- **No Kanban workspace yet** (2026-12-03). The specification lists them with the other folders,
+  but where Hermes keeps them is not described in [Hermes data](../hermes/README.md). A line in
+  `other_dirs` adds them once known.
 - **Value and threshold, "why" and "learn more"** (2026-12-03). The specification shows them on
   each item; they come with the "Weaknesses" tab and the history. The card stays short.
 

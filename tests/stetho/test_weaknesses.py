@@ -1,7 +1,8 @@
 """The known weaknesses: thresholds, measures and the card. /proc is a folder written here."""
 
 import os
-from datetime import UTC, datetime
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +21,7 @@ from stetho.modules.weaknesses.rules import (
     memory_status,
     size_status,
 )
+from stetho.modules.weaknesses.scan import Folder, FolderScanner, Target, measure_folder
 from stetho.modules.weaknesses.sensor import WeaknessesSensor
 from stetho.results import SensorOutcome, Status
 from stetho.sizes import size_text
@@ -78,9 +80,14 @@ def sized(path: Path, size: int) -> None:
 def run(tmp_path: Path, data: Path | None = None, **overrides: int) -> SensorOutcome:
     data = data or home(tmp_path)
     sensor = WeaknessesSensor(
-        config(data, **overrides), load_translator(Language.EN), proc=proc(tmp_path)
+        config(data, **overrides), load_translator(Language.EN), proc=proc(tmp_path), start=now
     )
     return sensor.read(NOW, lambda _: None)
+
+
+def now(job: Callable[[], None]) -> None:
+    """Measure the folders during the reading, instead of in the background."""
+    job()
 
 
 def items(found: SensorOutcome) -> dict[str, tuple[Status, str]]:
@@ -162,6 +169,12 @@ def test_wrong_thresholds_are_refused(overrides: dict[str, int], message: str) -
         ("thresholds.wal_warn_mib", True),
         ("network_filesystems", []),
         ("network_filesystems", ["NFS with spaces"]),
+        ("other_dirs", ["../outside"]),
+        ("other_dirs", ["/absolute"]),
+        ("other_dirs", [".hidden"]),
+        ("other_dirs", ["plugin-data", "plugin-data"]),
+        ("scan.every_minutes", 0),
+        ("scan.time_budget_seconds", 301),
     ],
 )
 def test_invalid_rules_are_refused(tmp_path: Path, path: str, value: object) -> None:
@@ -373,6 +386,7 @@ def test_a_file_that_cannot_be_measured_is_unknown_with_an_anomaly(tmp_path: Pat
         (AnomalyCode.SOURCE_UNREADABLE, "cron/deliveries.db-wal"),
         (AnomalyCode.SOURCE_UNREADABLE, "cron/executions.db-wal"),
         (AnomalyCode.SOURCE_UNREADABLE, "cron/jobs.json"),
+        (AnomalyCode.SOURCE_UNREADABLE, "cron/output"),
     ]
 
 
@@ -391,3 +405,190 @@ def test_nothing_is_offered(tmp_path: Path) -> None:
 
     assert found.result.actions == ()
     assert all(item.actions == () for item in found.result.items)
+
+
+# --- Folder sizes -------------------------------------------------------------------------------
+
+
+def test_a_folder_is_measured_without_following_links(tmp_path: Path) -> None:
+    folder = tmp_path / "data" / "cron" / "output"
+    sized(folder / "job123" / "a.md", 100)
+    sized(folder / "job123" / "b.md", 100)
+    sized(folder / "other1" / "c.md", 50)
+    sized(folder / "loose.txt", 30)
+    outside = tmp_path / "outside"
+    sized(outside / "huge", GIB)
+    (folder / "link").symlink_to(outside)
+
+    found = measure_folder(tmp_path / "data", "cron/output", deadline=float("inf"))
+
+    assert isinstance(found, Folder)
+    assert found.complete
+    assert found.busiest == "job123"
+    assert found.busiest_files == 2
+    assert found.biggest_file == "loose.txt"
+    assert 280 <= found.size < GIB  # files, plus the sizes of the folders themselves
+
+
+def test_a_missing_folder_has_nothing_to_measure(tmp_path: Path) -> None:
+    assert measure_folder(tmp_path, "logs", deadline=float("inf")) is None
+
+
+def test_a_file_instead_of_a_folder_is_an_anomaly(tmp_path: Path) -> None:
+    (tmp_path / "logs").write_text("x")
+
+    found = measure_folder(tmp_path, "logs", deadline=float("inf"))
+
+    assert not isinstance(found, Folder)
+    assert found is not None
+    assert found.code is AnomalyCode.SOURCE_UNREADABLE
+
+
+def test_a_measure_out_of_time_is_incomplete(tmp_path: Path) -> None:
+    for index in range(5):
+        sized(tmp_path / "logs" / f"f{index}.log", 10)
+
+    found = measure_folder(tmp_path, "logs", deadline=0.0, clock=lambda: 1.0)
+
+    assert isinstance(found, Folder)
+    assert not found.complete
+
+
+def test_a_strange_name_is_never_shown(tmp_path: Path) -> None:
+    sized(tmp_path / "logs" / "secret name with spaces.log", 10)
+    sized(tmp_path / "cron" / "output" / "Not A Job" / "x", 10)
+
+    logs = measure_folder(tmp_path, "logs", deadline=float("inf"))
+    outputs = measure_folder(tmp_path, "cron/output", deadline=float("inf"))
+
+    assert isinstance(logs, Folder)
+    assert logs.biggest_file is None
+    assert isinstance(outputs, Folder)
+    assert outputs.busiest is None
+    assert outputs.busiest_files == 1
+
+
+def test_folders_are_measured_once_per_interval(tmp_path: Path) -> None:
+    started: list[Callable[[], None]] = []
+    scanner = FolderScanner(tmp_path, timedelta(minutes=30), 20, start=started.append)
+    targets = [Target("logs_size/default", "logs")]
+
+    assert scanner.results(targets, NOW) == {}
+    assert scanner.results(targets, NOW) == {}
+    assert len(started) == 1  # never two measures at once
+    started[0]()
+    assert scanner.results(targets, NOW + timedelta(minutes=29)) == {"logs_size/default": None}
+    assert len(started) == 1
+    scanner.results(targets, NOW + timedelta(minutes=30))
+    assert len(started) == 2
+
+
+def test_new_folders_are_measured_without_waiting(tmp_path: Path) -> None:
+    started: list[Callable[[], None]] = []
+    scanner = FolderScanner(tmp_path, timedelta(minutes=30), 20, start=started.append)
+    scanner.results([Target("a", "a")], NOW)
+    started[0]()
+
+    scanner.results([Target("a", "a"), Target("b", "b")], NOW + timedelta(minutes=1))
+
+    assert len(started) == 2
+
+
+def test_folders_appear_after_their_first_measure(tmp_path: Path) -> None:
+    data = home(tmp_path)
+    sized(data / "logs" / "agent.log", 10)
+    sensor = WeaknessesSensor(
+        config(data), load_translator(Language.EN), proc=proc(tmp_path), start=lambda _: None
+    )
+
+    assert "logs_size/default" not in items(sensor.read(NOW, lambda _: None))
+
+
+def test_a_job_that_keeps_too_many_outputs_is_reported(tmp_path: Path) -> None:
+    data = home(tmp_path)
+    for index in range(61):
+        sized(data / "cron" / "output" / "abc123" / f"{index}.md", 10)
+
+    found = items(run(tmp_path, data))
+
+    assert found["cron_output_size/default"][0] is Status.WARN
+    assert "job abc123 keeps 61 files" in found["cron_output_size/default"][1]
+
+
+def test_a_large_session_folder_of_a_profile_is_critical(tmp_path: Path) -> None:
+    data = home(tmp_path)
+    sized(data / "profiles" / "other" / "state.db", 10)
+    sized(data / "profiles" / "other" / "sessions" / "s.jsonl", 11 * GIB)
+
+    found = items(run(tmp_path, data))
+
+    assert found["sessions_dir_size/other"][0] is Status.CRITICAL
+
+
+def test_a_large_skills_journal_is_a_warning(tmp_path: Path) -> None:
+    data = home(tmp_path)
+    (data / "skills" / ".curator_backups").mkdir(parents=True)
+    sized(data / "skills" / ".curator_ledger.jsonl", 201 * MIB)
+
+    status, summary = items(run(tmp_path, data))["skills_backups_size/default"]
+
+    assert status is Status.WARN
+    assert "journal 201 MiB" in summary
+
+
+def test_large_logs_name_their_largest_file(tmp_path: Path) -> None:
+    data = home(tmp_path)
+    sized(data / "logs" / "strange.log", 600 * MIB)
+
+    assert items(run(tmp_path, data))["logs_size/default"] == (
+        Status.WARN,
+        "600 MiB · largest file strange.log",
+    )
+
+
+def test_other_folders_come_from_the_rules(tmp_path: Path) -> None:
+    data = home(tmp_path)
+    sized(data / "browser-profile" / "cache", 3 * GIB)
+
+    found = items(run(tmp_path, data))
+
+    assert found["other_dirs_size/default/browser-profile"][0] is Status.WARN
+    assert "other_dirs_size/default/plugin-data" not in found
+
+
+@pytest.mark.parametrize(
+    ("size", "status", "summary"),
+    [
+        (10, Status.UNKNOWN, "At least 10 B: measure cut short"),
+        (3 * GIB, Status.WARN, "At least 3.0 GiB"),
+    ],
+)
+def test_an_incomplete_measure_is_a_lower_bound(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, size: int, status: Status, summary: str
+) -> None:
+    data = home(tmp_path)
+    (data / "sessions").mkdir()
+    monkeypatch.setattr(
+        FolderScanner,
+        "results",
+        lambda *_: {"sessions_dir_size/default": Folder(size=size, complete=False)},
+    )
+
+    assert items(run(tmp_path, data))["sessions_dir_size/default"] == (status, summary)
+
+
+def test_an_unreadable_folder_is_unknown_with_an_anomaly(tmp_path: Path) -> None:
+    data = home(tmp_path)
+    (data / "logs").mkdir()
+    (data / "logs").chmod(0)
+    try:
+        found = run(tmp_path, data)
+    finally:
+        (data / "logs").chmod(0o755)
+
+    if os.geteuid() == 0:
+        pytest.skip("root reads every folder")
+    assert items(found)["logs_size/default"][0] is Status.UNKNOWN
+    assert (AnomalyCode.SOURCE_UNREADABLE, "logs") in {
+        (anomaly.code, anomaly.source) for anomaly in found.anomalies
+    }
