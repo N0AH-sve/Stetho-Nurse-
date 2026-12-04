@@ -303,5 +303,11 @@ if it is down, and keep the result for analysis.
 - **What NURSE reads without capability** (phase 4): the owners and modes of the `-wal` and
   `-shm` files of `cron/executions.db`. If they belong to the `hermes` user with mode `0600`,
   NURSE refuses every request on a job as unreadable.
+- **The user of the actions** (phase 4). On the installation seen on 2026-12-04 the gateway
+  runs as the root of the Hermes container, which writes `config.yaml` and `cron/jobs.json` for
+  root only, again at each tick. The `hermes` user of the catalogue can restart the gateway, but
+  cannot read the configuration nor write the jobs: the job buttons are expected to fail, not
+  to run a job. The buttons are on anyway, decided on 2026-12-04; the user of the actions is
+  to be reviewed.
 - **The output of a command through the proxy** (phase 4): **unverified**, see
   [actions](actions.md#docker-client).
