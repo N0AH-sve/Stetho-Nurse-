@@ -1,8 +1,9 @@
 # Status page
 
-> Status: implemented for the `gateway`, `platforms`, `scheduler`, `cron_jobs` and `kanban` modules, with the
-> [buttons of their actions](#actions) and the [log of the actions](#log-of-the-actions). The
-> Sessions and Known weaknesses tabs come with their steps. The script was **never tried behind a real proxy.**
+> Status: implemented for the `gateway`, `platforms`, `scheduler`, `cron_jobs`, `kanban` and
+> `weaknesses` modules, with the [buttons of their actions](#actions), the
+> [log of the actions](#log-of-the-actions) and the [tabs](#tabs). The Sessions tab comes with its
+> step. The script was **never tried behind a real proxy.**
 
 ## Purpose
 
@@ -15,10 +16,11 @@ The page is at the root address of STETHO.
 | Part | Content |
 | --- | --- |
 | Banner | Sentence of the overall state, the status in words, and when the last reading was made |
+| Tabs | "State" (problems, cards, anomalies), "Known weaknesses" when the module is on, "Last actions" |
 | Problems | One line per problem, from the most to the least severe: status, source, problem, what to do and its buttons. Shown only when there is a problem |
 | Cards | One per sensor: status, title, group, sentence, what to do, one block per item with a problem, then details that fold, with one block per other item |
 | Anomalies | "Anomalies (n)", folded: module, source, code, sentence, received and expected values, first and last time seen, count. Shown only when there is one |
-| Last actions | "Last actions (n)", folded: the [log of the actions](#log-of-the-actions). Always there |
+| Last actions | In its tab: "Last actions (n)", folded: the [log of the actions](#log-of-the-actions). Always there |
 
 - **Problems.** Failing items are listed instead of the card that sums them up. A card that is
   more severe than its items is listed too. A column title sorts the list; a second click
@@ -37,6 +39,17 @@ The page is at the root address of STETHO.
   the table of problems, under what to do. Each copy has its own key, so that the focus and the
   line of a request follow the copy that was used. Decided on 2026-12-03.
 - **Cards.** One generic card serves every module, since all results have the same format.
+
+## Tabs
+
+- **Links.** Each tab is a link to its part of the page (`#tab-state`, `#tab-weaknesses`,
+  `#tab-log`). The script shows the chosen one and hides the others; the address keeps the
+  choice, and a refresh keeps it too. The tab shown has `aria-current`, and is written in bold,
+  not only with a colour.
+- **Without the script**, every part stays shown one after the other, and the tabs are links
+  within the page. The banner and the lines of the requests stay above the tabs.
+- Decided on 2026-12-03, with the [known weaknesses](weaknesses.md#the-tab): real tabs rather
+  than parts one after the other.
 
 ## Actions
 

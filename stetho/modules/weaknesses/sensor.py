@@ -1,6 +1,6 @@
 """The known weaknesses sensor: one item per check, and per profile or database when needed."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from functools import partial
@@ -13,6 +13,7 @@ from stetho.durations import duration_text
 from stetho.i18n import Translator
 from stetho.modules.gateway.reader import ProfileReader, home_prefix, read_starts
 from stetho.modules.weaknesses.deliveries import read_waiting
+from stetho.modules.weaknesses.history import FILE_NAME, History
 from stetho.modules.weaknesses.reader import (
     DATABASES,
     MODULE,
@@ -31,7 +32,8 @@ from stetho.modules.weaknesses.rules import (
     size_status,
 )
 from stetho.modules.weaknesses.scan import Folder, FolderScanner, Measure, Target, in_background
-from stetho.results import Item, SensorOutcome, SensorResult, Status, worst_status
+from stetho.results import Item, Point, SensorOutcome, SensorResult, Status, Unit, worst_status
+from stetho.results import Measure as Figure
 from stetho.sizes import size_text
 from stetho.sources import Sleep
 
@@ -40,6 +42,21 @@ _STATE_DB = "state.db"
 _LEDGER = "skills/.curator_ledger.jsonl"
 _BACKUPS = "skills/.curator_backups"
 _RESTART_PERIOD = timedelta(hours=1)
+# The checks whose sizes are kept for 7 days. Disk and memory change too fast to say much.
+_HISTORY = frozenset(
+    {
+        "state_db_size",
+        "wal_size",
+        "cron_output_size",
+        "skills_backups_size",
+        "sessions_dir_size",
+        "logs_size",
+        "other_dirs_size",
+    }
+)
+_GLOBAL = frozenset({"disk_pressure", "memory_pressure", "network_filesystem"})
+# Folders with a second rule besides their size.
+_COMPOUND = frozenset({"cron_output", "skills_backups"})
 # The folders measured in each profile: check, folder, and the start of its thresholds.
 _FOLDERS = (
     ("cron_output_size", "cron/output", "cron_output"),
@@ -49,8 +66,20 @@ _FOLDERS = (
 )
 
 
-# What a measure gives: its status, its sentence and what to do. None: nothing to check.
-type _Found = tuple[Status, str, str | None]
+@dataclass(frozen=True)
+class _Value:
+    """The number behind a check, in its unit, and its single thresholds if it has some."""
+
+    value: int
+    unit: Unit
+    warn: int | None = None
+    critical: int | None = None
+    complete: bool = True
+
+
+# What a measure gives: its status, its sentence, what to do, and maybe its number.
+# None: nothing to check.
+type _Found = tuple[Status, str, str | None] | tuple[Status, str, str | None, _Value]
 
 
 @dataclass(frozen=True)
@@ -60,6 +89,7 @@ class _Check:
     status: Status
     summary: str
     advice: str | None
+    value: _Value | None = None
 
 
 class WeaknessesSensor:
@@ -81,6 +111,7 @@ class WeaknessesSensor:
         self._profiles: ProfileReader[str] = ProfileReader(
             config.hermes, MODULE, lambda _: (), marker=_STATE_DB
         )
+        self._history = History(config.paths.state_dir / FILE_NAME)
         self._scanner = FolderScanner(
             config.hermes.data_dir,
             self._rules.scan_every,
@@ -122,7 +153,8 @@ class WeaknessesSensor:
                     self._text("advice.check_access"),
                 )
             if found is not None:
-                checks.append(_Check(name, label, *found))
+                status, summary, advice, *value = found
+                checks.append(_Check(name, label, status, summary, advice, *value))
 
         data_dir = self._config.hermes.data_dir
         measure("disk_pressure", self._text("check.disk_pressure"), self._disk)
@@ -175,7 +207,16 @@ class WeaknessesSensor:
             if isinstance(found, Anomaly):
                 anomalies.append(found)
             measure(target.key, label, partial(self._folder, found, threshold, target))
-        return SensorOutcome(self._result(checks, bool(global_anomalies), now), tuple(anomalies))
+        sizes = {
+            check.id: check.value.value
+            for check in checks
+            if check.id.split("/")[0] in _HISTORY
+            and check.value is not None
+            and check.value.complete
+        }
+        histories = self._history.record(sizes, now, (check.id for check in checks))
+        result = self._result(checks, bool(global_anomalies), now, histories)
+        return SensorOutcome(result, tuple(anomalies))
 
     def _folders(self, profiles: list[str]) -> list[tuple[Target, str, str]]:
         """Each folder to measure, its label and the start of its thresholds."""
@@ -210,7 +251,7 @@ class WeaknessesSensor:
             "summary.disk", free=self._size(disk.free), total=self._size(disk.total)
         )
         advice = None if status is Status.OK else self._text("advice.disk")
-        return status, summary, advice
+        return status, summary, advice, _Value(disk.free, Unit.BYTES)
 
     def _memory(self) -> _Found:
         memory = read_memory(self._proc)
@@ -221,7 +262,7 @@ class WeaknessesSensor:
             percent=memory.available * 100 // memory.total,
         )
         advice = None if status is Status.OK else self._text("advice.memory")
-        return status, summary, advice
+        return status, summary, advice, _Value(memory.available, Unit.BYTES)
 
     def _filesystem(self) -> _Found:
         kind = read_filesystem(self._proc, self._config.hermes.data_dir)
@@ -237,7 +278,8 @@ class WeaknessesSensor:
             return None
         status = size_status(size, "state_db", self._rules)
         summary = self._text("summary.state_db", size=self._size(size))
-        return status, summary, None if status is Status.OK else self._text("advice.state_db")
+        advice = None if status is Status.OK else self._text("advice.state_db")
+        return status, summary, advice, self._sized(size, "state_db")
 
     def _wal(self, data_dir: Path, prefix: str, database: str) -> _Found | None:
         size = file_size(data_dir, f"{prefix}{database}-wal")
@@ -246,10 +288,11 @@ class WeaknessesSensor:
             # exists, so that a journal emptied by Hermes ends its incident as resolved.
             if file_size(data_dir, f"{prefix}{database}") is None:
                 return None
-            return Status.OK, self._text("summary.no_wal"), None
+            return Status.OK, self._text("summary.no_wal"), None, self._sized(0, "wal")
         status = size_status(size, "wal", self._rules)
         summary = self._text("summary.wal", size=self._size(size))
-        return status, summary, None if status is Status.OK else self._text("advice.wal")
+        advice = None if status is Status.OK else self._text("advice.wal")
+        return status, summary, advice, self._sized(size, "wal")
 
     def _owner(self, data_dir: Path, prefix: str) -> _Found | None:
         owner = read_owner(data_dir, prefix)
@@ -284,6 +327,13 @@ class WeaknessesSensor:
         if starts.count is None:
             raise UnreadableError  # its anomaly is already counted
         count = starts.count
+        value = _Value(
+            count,
+            Unit.COUNT,
+            self._rules.thresholds["restart_loop_warn_starts"],
+            self._rules.thresholds["restart_loop_critical_starts"],
+            starts.complete,
+        )
         status = Status.OK
         if count >= self._rules.thresholds["restart_loop_critical_starts"]:
             status = Status.CRITICAL
@@ -291,14 +341,21 @@ class WeaknessesSensor:
             status = Status.WARN
         if not starts.complete:
             if status is Status.OK:
-                return Status.UNKNOWN, self._text("summary.starts_partial", count=count), None
+                return (
+                    Status.UNKNOWN,
+                    self._text("summary.starts_partial", count=count),
+                    None,
+                    value,
+                )
             return (
                 status,
                 self._text("summary.starts_at_least", count=count),
                 self._text("advice.restart_loop"),
+                value,
             )
         text = self._text("summary.starts", count=count)
-        return status, text, None if status is Status.OK else self._text("advice.restart_loop")
+        advice = None if status is Status.OK else self._text("advice.restart_loop")
+        return status, text, advice, value
 
     def _deliveries(
         self, profile: str, now: datetime, waits: Waits, anomalies: list[Anomaly]
@@ -332,9 +389,12 @@ class WeaknessesSensor:
             key = "summary.waiting" if found.complete else "summary.waiting_at_least"
             age = duration_text(now - found.oldest, self._translator)
             text = self._text(key, count=found.count, minutes=minutes, age=age)
+        # No single pair of thresholds: the age of the oldest is critical too.
+        value = _Value(found.count, Unit.COUNT, complete=found.complete)
         if not found.complete and status is Status.OK:
-            return Status.UNKNOWN, self._text("summary.waiting_partial", text=text), None
-        return status, text, None if status is Status.OK else self._text("advice.delivery_backlog")
+            return Status.UNKNOWN, self._text("summary.waiting_partial", text=text), None, value
+        advice = None if status is Status.OK else self._text("advice.delivery_backlog")
+        return status, text, advice, value
 
     def _folder(self, found: Measure, threshold: str, target: Target) -> _Found | None:
         ledger = None
@@ -369,17 +429,51 @@ class WeaknessesSensor:
             text = self._text("summary.with_ledger", size=text, ledger=self._size(ledger))
         elif threshold == "logs" and status is not Status.OK and found.biggest_file:
             text = self._text("summary.biggest_file", size=text, file=found.biggest_file)
+        value = self._sized(size, threshold, complete=found.complete)
+        if threshold in _COMPOUND:
+            # Files per job, or the journal, warn too: no single pair of thresholds.
+            value = _Value(size, Unit.BYTES, complete=found.complete)
         if not found.complete:
             if status is Status.OK:
                 # A lower bound under the thresholds says nothing.
-                return Status.UNKNOWN, self._text("summary.partial", size=text), None
+                return Status.UNKNOWN, self._text("summary.partial", size=text), None, value
             text = self._text("summary.at_least", size=text)
         advice = None if status is Status.OK else self._text(f"advice.{threshold}")
-        return status, text, advice
+        return status, text, advice, value
+
+    def _sized(self, size: int, threshold: str, *, complete: bool = True) -> _Value:
+        return _Value(
+            size,
+            Unit.BYTES,
+            self._rules.mib(f"{threshold}_warn_mib"),
+            self._rules.mib(f"{threshold}_critical_mib"),
+            complete,
+        )
 
     # --- The card ------------------------------------------------------------------------------
 
-    def _result(self, checks: list[_Check], incomplete: bool, now: datetime) -> SensorResult:
+    def _figure(self, check: _Check, history: tuple[Point, ...]) -> Figure:
+        kind, *parts = check.id.split("/")
+        value = check.value
+        return Figure(
+            check=kind,
+            profile=None if kind in _GLOBAL or not parts else parts[0],
+            value=None if value is None else value.value,
+            unit=None if value is None else value.unit,
+            warn=None if value is None else value.warn,
+            critical=None if value is None else value.critical,
+            complete=True if value is None else value.complete,
+            why=self._text(f"why.{kind}"),
+            history=history,
+        )
+
+    def _result(
+        self,
+        checks: list[_Check],
+        incomplete: bool,
+        now: datetime,
+        histories: Mapping[str, tuple[Point, ...]],
+    ) -> SensorResult:
         statuses = [check.status for check in checks]
         if incomplete:
             statuses.append(Status.UNKNOWN)
@@ -391,6 +485,7 @@ class WeaknessesSensor:
                 status=check.status,
                 summary=check.summary,
                 advice=check.advice,
+                measure=self._figure(check, histories.get(check.id, ())),
             )
             for check in checks
         )

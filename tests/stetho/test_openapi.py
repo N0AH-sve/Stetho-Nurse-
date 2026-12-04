@@ -38,6 +38,7 @@ SERVED = {
     ("GET", "/api/v1/status"),
     ("GET", "/api/v1/sensors/{sensor_id}"),
     ("GET", "/api/v1/anomalies"),
+    ("GET", "/api/v1/weaknesses"),
     ("GET", "/api/v1/openapi.json"),
     ("GET", "/api/docs"),
 }
@@ -163,7 +164,8 @@ def names(kind: type) -> set[str]:
         # `stale` is added when the result is served.
         ("Sensor", names(SensorResult) | {"stale"}),
         # `quiet` stays inside STETHO: it tells the alerts that Hermes already did.
-        ("Item", names(Item) - {"quiet"}),
+        # `measure` is given by the route of its module, such as /api/v1/weaknesses.
+        ("Item", names(Item) - {"quiet", "measure"}),
         # The register adds the identifier and the times; the message is the translated text.
         (
             "Anomaly",
@@ -203,6 +205,7 @@ CODES = {
     ("GET", "/api/v1/status"): READ,
     ("GET", "/api/v1/sensors/{sensor_id}"): READ | {"404"},
     ("GET", "/api/v1/anomalies"): READ,
+    ("GET", "/api/v1/weaknesses"): READ,
     ("GET", "/api/v1/openapi.json"): READ,
     ("GET", "/api/docs"): READ,
     ("GET", "/api/v1/csrf-token"): READ,

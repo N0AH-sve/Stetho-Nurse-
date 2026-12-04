@@ -15,6 +15,7 @@ from stetho.anomalies import AnomalyCode
 from stetho.config import Config
 from stetho.i18n import Translator
 from stetho.patterns import SENSOR_ID
+from stetho.web import weaknesses
 from stetho.web.actions import ActionRoutes
 from stetho.web.guard import HEALTH_PATH, PRESCRIPTIONS_PATH, error_response
 from stetho.web.page import FromNurse, build_page
@@ -178,6 +179,10 @@ def build_routes(config: Config, translator: Translator, store: ReportStore) -> 
             }
         )
 
+    async def weakness_checks(_request: Request) -> Response:
+        now = current()
+        return JSONResponse(weaknesses.checks_json(weaknesses.find(now.sensors), stale=now.stale))
+
     async def openapi(_request: Request) -> Response:
         return JSONResponse(contract)
 
@@ -191,6 +196,7 @@ def build_routes(config: Config, translator: Translator, store: ReportStore) -> 
         Route("/api/v1/status", strict(status)),
         Route("/api/v1/sensors/{sensor_id}", strict(sensor)),
         Route("/api/v1/anomalies", strict(anomalies, "module", "code")),
+        Route("/api/v1/weaknesses", strict(weakness_checks)),
         Route("/api/v1/openapi.json", strict(openapi)),
         Route("/api/docs", strict(docs)),
         Route("/api/v1/csrf-token", strict(actions.csrf_token)),

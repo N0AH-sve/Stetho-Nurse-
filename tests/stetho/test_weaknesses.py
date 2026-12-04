@@ -50,6 +50,9 @@ CALM_DISK = {
 def config(data_dir: Path, **overrides: int) -> Config:
     document = yaml.safe_load((ROOT / "config" / "stetho.example.yaml").read_text("utf-8"))
     document["hermes"]["data_dir"] = str(data_dir)
+    state = data_dir.parent / "state"
+    state.mkdir(exist_ok=True)
+    document["paths"]["state_dir"] = str(state)
     document["modules"]["weaknesses"]["overrides"] = CALM_DISK | overrides
     return parse_config(document)
 
@@ -926,3 +929,68 @@ def test_wrong_delivery_thresholds_are_refused(overrides: dict[str, int], messag
 
 def test_without_a_delivery_queue_there_is_nothing_to_check(tmp_path: Path) -> None:
     assert "delivery_backlog/default" not in items(run(tmp_path))
+
+
+# --- Measures and history -----------------------------------------------------------------------
+
+
+def test_each_item_gives_its_measure_and_keeps_its_history(tmp_path: Path) -> None:
+    data = home(tmp_path)
+    sensor = WeaknessesSensor(
+        config(data), load_translator(Language.EN), proc=proc(tmp_path), start=now
+    )
+    sensor.read(NOW, lambda _: None)
+    sized(data / "state.db", 2000)
+
+    found = sensor.read(NOW + timedelta(hours=1), lambda _: None)
+
+    item = next(item for item in found.result.items if item.id == "state_db_size/default")
+    assert item.measure is not None
+    assert (item.measure.check, item.measure.profile, item.measure.value) == (
+        "state_db_size",
+        "default",
+        2000,
+    )
+    assert (item.measure.warn, item.measure.critical) == (GIB, 4 * GIB)
+    assert [point.value for point in item.measure.history] == [1000, 2000]
+    assert item.measure.why.startswith("The session database grows")
+
+
+def test_only_complete_sizes_enter_the_history(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data = home(tmp_path)
+    monkeypatch.setattr(
+        FolderScanner,
+        "results",
+        lambda *_: Scan({"sessions_dir_size/default": Folder(size=10, complete=False)}, False),
+    )
+
+    found = run(tmp_path, data)
+
+    item = next(item for item in found.result.items if item.id == "sessions_dir_size/default")
+    assert item.measure is not None
+    assert item.measure.complete is False
+    assert item.measure.history == ()
+
+
+def test_checks_without_a_number_still_say_why(tmp_path: Path) -> None:
+    found = run(tmp_path)
+
+    item = next(item for item in found.result.items if item.id == "network_filesystem")
+    assert item.measure is not None
+    assert (item.measure.value, item.measure.unit, item.measure.profile) == (None, None, None)
+    assert item.measure.why
+
+
+def test_checks_with_a_second_rule_give_no_single_threshold(tmp_path: Path) -> None:
+    data = home(tmp_path)
+    sized(data / "cron" / "output" / "abc123" / "a.md", 10)
+    sized(data / "skills" / ".curator_ledger.jsonl", 10)
+
+    found = {item.id: item.measure for item in run(tmp_path, data).result.items}
+
+    for name in ("cron_output_size/default", "skills_backups_size/default"):
+        figure = found[name]
+        assert figure is not None
+        assert (figure.warn, figure.critical) == (None, None)

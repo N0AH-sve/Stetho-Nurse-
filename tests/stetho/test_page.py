@@ -234,7 +234,12 @@ def test_a_card_without_anything_to_fold_has_no_details() -> None:
 def test_page_loads_only_its_own_relative_files() -> None:
     page = page_of(published(full_report()))
 
-    assert re.findall(r'(?:src|href)="([^"]*)"', page) == ["static/page.css", "static/page.js"]
+    links = re.findall(r'(?:src|href)="([^"]*)"', page)
+    # Besides its two files, only the tabs, which are anchors of the page itself.
+    assert [link for link in links if not link.startswith("#tab-")] == [
+        "static/page.css",
+        "static/page.js",
+    ]
     for forbidden in ("style=", "<style", "<form", "onclick=", "javascript:"):
         assert forbidden not in page
     # The only script is the file of STETHO.

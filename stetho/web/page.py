@@ -11,6 +11,7 @@ from stetho.durations import duration_text
 from stetho.exchange import REFUSAL_REASONS, Catalogue, Document
 from stetho.i18n import Translator
 from stetho.results import Item, SensorResult, Status
+from stetho.web import weaknesses
 from stetho.web.report import View
 
 _PROBLEMS = (Status.CRITICAL, Status.WARN, Status.UNKNOWN)  # most severe first
@@ -98,6 +99,7 @@ class Page:
     pinned: Mapping[str, tuple[Item, ...]]
     folded: Mapping[str, tuple[Item, ...]]
     log: tuple[LogRow, ...] | None  # None: the log cannot be read, which is not an empty one
+    weaknesses: weaknesses.Tab | None  # None: the module is off
 
 
 def _offers(
@@ -284,4 +286,5 @@ def build_page(
         pinned={sensor.id: tuple(_failing(sensor)) for sensor in current.sensors},
         folded={sensor.id: _calm(sensor) for sensor in current.sensors},
         log=_log(nurse, translator, now, zone),
+        weaknesses=weaknesses.tab(weaknesses.find(current.sensors), translator),
     )

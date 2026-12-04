@@ -125,6 +125,27 @@ paths:
         "405": { $ref: "#/components/responses/MethodNotAllowed" }
         "500": { $ref: "#/components/responses/InternalError" }
 
+  /api/v1/weaknesses:
+    get:
+      operationId: listWeaknesses
+      tags: [state]
+      summary: Known weaknesses and their measures
+      description: >
+        One entry per check of the weaknesses module, and per profile, database or folder when
+        it applies, with its value, thresholds and the sizes of the last 7 days (one point per
+        hour). An empty list when the module is off or before its first reading. When the report
+        is stale, these are the last known measures.
+      responses:
+        "200":
+          description: The checks.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WeaknessList" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
   /api/v1/openapi.json:
     get:
       operationId: getContract
@@ -446,6 +467,72 @@ components:
         anomalies:
           type: array
           items: { $ref: "#/components/schemas/Anomaly" }
+
+    WeaknessList:
+      type: object
+      required: [checked_at, stale, status, assessed, summary, checks]
+      additionalProperties: false
+      properties:
+        checked_at:
+          description: Time of the latest reading of the module, or null without one.
+          oneOf: [{ $ref: "#/components/schemas/Timestamp" }, { type: "null" }]
+        stale: { type: boolean }
+        status:
+          description: The status of the module, or null without it. A failed reading is unknown, with no check.
+          oneOf: [{ $ref: "#/components/schemas/Status" }, { type: "null" }]
+        assessed: { type: [boolean, "null"] }
+        summary:
+          description: The sentence of the card of the module, or null without it.
+          type: [string, "null"]
+        checks:
+          type: array
+          items: { $ref: "#/components/schemas/WeaknessCheck" }
+
+    WeaknessCheck:
+      type: object
+      required: [id, item, profile, status, assessed, title, summary, value, unit,
+                 threshold_warn, threshold_critical, complete, why, what_to_do, history,
+                 checked_at]
+      additionalProperties: false
+      properties:
+        id:
+          description: The kind of check, such as disk_pressure or wal_size.
+          $ref: "#/components/schemas/SensorId"
+        item:
+          description: The item of the weaknesses sensor, as in /api/v1/sensors/weaknesses.
+          $ref: "#/components/schemas/Text"
+        profile:
+          description: The profile, or null for a check of the whole server.
+          type: [string, "null"]
+        status: { $ref: "#/components/schemas/Status" }
+        assessed: { $ref: "#/components/schemas/Assessed" }
+        title: { $ref: "#/components/schemas/Text" }
+        summary: { $ref: "#/components/schemas/Text" }
+        value:
+          description: The number measured, or null when the check has none or could not measure.
+          type: [integer, "null"]
+        unit:
+          oneOf: [{ enum: [bytes, count] }, { type: "null" }]
+        threshold_warn:
+          description: The warning threshold in the unit, or null when the rule is not a single threshold.
+          type: [integer, "null"]
+        threshold_critical: { type: [integer, "null"] }
+        complete:
+          description: False when the value is a lower bound, for a measure cut short.
+          type: boolean
+        why: { $ref: "#/components/schemas/Text" }
+        what_to_do: { type: [string, "null"] }
+        history:
+          description: The complete sizes of the last 7 days, the oldest first. Empty for the other checks.
+          type: array
+          items:
+            type: object
+            required: [at, value]
+            additionalProperties: false
+            properties:
+              at: { $ref: "#/components/schemas/Timestamp" }
+              value: { type: integer }
+        checked_at: { $ref: "#/components/schemas/Timestamp" }
 
     AnomalyCode:
       enum: [source_missing, source_unreadable, parse_error, unexpected_value, schema_changed,
