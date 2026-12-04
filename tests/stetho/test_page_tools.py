@@ -2,6 +2,7 @@
 
 import json
 import re
+from dataclasses import fields
 from pathlib import Path
 
 import pytest
@@ -9,8 +10,10 @@ from test_api import NOW, FakeSensor, result, run_probe
 from test_page_actions import OTHER, RERUN, RESTART, Page
 from test_page_log import entry
 
+from stetho.config import ModulesSettings
 from stetho.results import Status
 from stetho.web import routes
+from stetho.web.page import _TOOLS
 
 
 @pytest.fixture(autouse=True)
@@ -75,20 +78,35 @@ def test_the_gateway_card_gives_the_context(tools: Tools) -> None:
     assert "Running" in tools.tab()
 
 
-def test_the_last_run_comes_from_the_log(tools: Tools) -> None:
+def rows(tools: Tools) -> list[str]:
+    return tools.tab().split("<tbody>")[1].split("<tr>")[1:]
+
+
+def test_the_last_run_is_the_most_recent_action_that_started(tools: Tools) -> None:
     tools.nurse_says(RESTART, OTHER)
     tools.healthy()
     tools.log(
-        entry(status="refused", refusal_reason="too_soon", exit_code=None),
+        # A refused request never ran, whatever its place in the log.
+        entry(status="refused", refusal_reason="too_soon", exit_code=None, started_at=None),
+        entry(unreadable=True),
+        entry(status="failed", exit_code=1),
         entry(),
     )
 
-    rows = tools.tab().split("<tbody>")[1].split("<tr>")[1:]
+    first, second = rows(tools)
 
-    assert "Refused." in rows[0]
-    assert "too recent" in rows[0]
-    assert "<time" in rows[0]
-    assert "Never run." in rows[1]
+    assert "The action failed." in first
+    assert "Refused." not in first
+    assert "<time" in first
+    assert "Not in the log of NURSE." in second
+
+
+def test_a_refusal_of_docker_after_the_start_is_a_run(tools: Tools) -> None:
+    tools.nurse_says(RESTART)
+    tools.healthy()
+    tools.log(entry(status="refused", refusal_reason="docker_failed", exit_code=None))
+
+    assert "Refused." in rows(tools)[0]
 
 
 def test_an_unreadable_log_is_not_a_never_run_action(tools: Tools) -> None:
@@ -121,6 +139,22 @@ def test_no_button_before_the_first_reading(tools: Tools) -> None:
     tools.nurse_says(RESTART)
 
     assert tools.tool_buttons() == []
+    assert "No action before the first reading of Hermes." in tools.tab()
+
+
+def test_a_button_on_a_card_and_in_the_tab_are_two_copies(tools: Tools) -> None:
+    tools.nurse_says(RESTART)
+    tools.diagnosis(card=("RESTART_GATEWAY",))
+
+    focus = re.findall(r'data-action="RESTART_GATEWAY" data-focus="([^"]*)"', tools.html())
+
+    assert "tools/RESTART_GATEWAY:RESTART_GATEWAY" in focus
+    assert "one:RESTART_GATEWAY" in focus
+    assert len(set(focus)) == len(focus)
+
+
+def test_no_module_can_take_the_keys_of_the_tab() -> None:
+    assert _TOOLS not in {field.name for field in fields(ModulesSettings)}
 
 
 def test_a_catalogue_of_targeted_actions_only_says_so(tools: Tools) -> None:

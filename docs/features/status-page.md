@@ -63,13 +63,21 @@ can restart the gateway or the container of Hermes when the cards see nothing wr
 - **Context.** Above the table, the gateway card: its pill and its sentence. Absent when the
   module is off.
 - **Table.** One line per action: its label, its last run in the log of NURSE (how long ago and
-  the result in words, "Never run", or "Unknown" when the log cannot be read) and its button.
+  the result in words, "Not in the log of NURSE", or "Unknown" when the log cannot be read) and
+  its button. Only a request that started counts: a refused one never ran. **Limits:** the log
+  keeps the last 80 actions, so an older run is no longer found, and an action that is running
+  is listed only once it ends.
 - **Buttons.** The same as on the cards: confirmation, warning for a restart, countdown, line of
   the request. The subject named in the dialog is Hermes, from this tab.
 - **No button** without a [sound and recent summary](api.md#when-nurse-cannot-run-actions), on
-  outdated data, or before the first reading: a sentence says why instead.
-- **NURSE still decides.** A restart is still refused as `not_relevant` while the gateway
-  records the intent `stopped`, and as `too_soon` within 120 s of the last one.
+  outdated data, or before the first reading: a sentence says why instead. After a failed
+  refresh the buttons are hidden, and the banner says why.
+- **NURSE decides, not the diagnosis.** The buttons stay offered while the gateway records the
+  intent `stopped`, unlike on the cards; see [gateway](gateway.md#rules). NURSE refuses a
+  restart as `not_relevant` in that case, and as `too_soon` within 120 s of the last one,
+  through the `gateway_restarted` check of the catalogue. Decided on 2026-12-04: an action
+  without target added to the catalogue with another check would not be refused for a
+  deliberate stop.
 
 ## Actions
 

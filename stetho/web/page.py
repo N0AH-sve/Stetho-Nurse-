@@ -208,10 +208,11 @@ def _last_run(
         return translator.text("page.tools.last_unknown"), None
     for entry in nurse.log:  # the most recent first
         asked, result = entry["prescription"], entry["result"]
-        if asked is not None and asked["action"] == code:
+        # A refused request never ran: only an action that started counts.
+        if asked is not None and asked["action"] == code and result["started_at"] is not None:
             moment = _logged_at(result["finished_at"], now, translator, zone)
             return _result_words(result, translator), moment
-    return translator.text("page.tools.never"), None
+    return translator.text("page.tools.not_logged"), None
 
 
 def _tools(
@@ -222,8 +223,10 @@ def _tools(
     last_run: Callable[[str], tuple[str, Moment | None]],
 ) -> ToolsTab:
     gateway = next((sensor for sensor in current.sensors if sensor.id == "gateway"), None)
-    if current.stale or current.report is None:
-        notice: str | None = translator.text("page.tools.outdated")
+    if current.report is None:
+        notice: str | None = translator.text("page.tools.no_reading")
+    elif current.stale:
+        notice = translator.text("page.tools.outdated")
     elif nurse.catalogue is None:
         notice = translator.text("page.tools.unavailable")
     elif not buttons:

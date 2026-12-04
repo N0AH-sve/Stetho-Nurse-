@@ -134,9 +134,10 @@ page:
   tools:
     subject: "Hermes, from the Actions tab"
     outdated: "No action on outdated data: wait for the next reading."
+    no_reading: "No action before the first reading of Hermes."
     unavailable: "Actions are unavailable: NURSE does not allow them now, or its summary cannot be read."
     none: "NURSE offers no action that applies to the whole of Hermes."
-    never: "Never run."
+    not_logged: "Not in the log of NURSE."
     last_unknown: "Unknown: the log of NURSE cannot be read."
     column:
       action: "Action"

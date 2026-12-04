@@ -134,9 +134,10 @@ page:
   tools:
     subject: "Hermes, depuis l'onglet Actions"
     outdated: "Aucune action sur des données dépassées : attendez la prochaine lecture."
+    no_reading: "Aucune action avant la première lecture de Hermes."
     unavailable: "Actions indisponibles : NURSE ne les permet pas pour l'instant, ou son résumé est illisible."
     none: "NURSE ne propose aucune action qui porte sur tout Hermes."
-    never: "Jamais lancée."
+    not_logged: "Absente du journal de NURSE."
     last_unknown: "Inconnue : le journal de NURSE est illisible."
     column:
       action: "Action"
