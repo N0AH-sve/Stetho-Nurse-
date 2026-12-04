@@ -1,7 +1,7 @@
 # Deployment and acceptance
 
-> Status: phase 1 accepted on 2026-12-03, alerts set. Phase 3, NURSE and the Docker proxy, is
-> written but **not tried**. The buttons come in phase 4.
+> Status: phases 1, 2 and 3 accepted on 2026-12-03. Phase 4, the buttons, is written but **not
+> accepted**: a first restart was refused as `not_relevant`, see [phase 4](#phase-4-turn-the-buttons-on).
 
 ## Purpose
 
@@ -153,6 +153,56 @@ catalogue summary, and builds nothing that calls Docker. From the copy of the re
 
 6. Run the [acceptance checks of phase 3](#acceptance-of-phase-3).
 
+## Phase 4: turn the buttons on
+
+NURSE then runs the actions of its catalogue when a person asks. Automatic actions stay off.
+
+1. **The gateway intent.** `RESTART_GATEWAY` is refused as `not_relevant` while
+   `gateway_state.json` records `desired_state: stopped`, which the gateway card shows as
+   "running, recorded as stopped". Seen on 2026-12-03. Only the person who installs decides to
+   change it, since it changes Hermes; then:
+
+   ```sh
+   docker exec -u hermes <container> hermes gateway start
+   ```
+
+   On a running gateway this starts nothing: the service is already up. It records the intent
+   `running`, so that a restart of the container starts the gateway again. The gateway card
+   must then be `ok`.
+
+2. Edit `config/nurse.toml`: `manual_actions = true`. Keep `auto_actions = false`. NURSE reads it
+   at startup only:
+
+   ```sh
+   cd deploy
+   docker compose restart nurse
+   docker compose logs --tail 50 nurse
+   ```
+
+3. Run the [acceptance checks of phase 4](#acceptance-of-phase-4).
+
+**Asking from the server.** A running gateway has no button: the page offers one only for a
+problem. The restart is then asked through the API, from the server, with the password of
+STETHO kept out of the command line and of the shell history. `A` is the address on which the
+port is published; `Host: localhost` must stay in `server.allowed_hosts`:
+
+```sh
+A=<internal address>
+N=$(mktemp) && chmod 600 "$N"
+read -rs P && printf 'machine %s login x password %s\n' "$A" "$P" > "$N"; unset P
+S() { curl -sS --netrc-file "$N" -H 'Host: localhost' "$@"; }
+T=$(S "http://$A:8090/api/v1/csrf-token" | sed -n 's/.*"token": *"\([^"]*\)".*/\1/p')
+S -H "X-CSRF-Token: $T" -H 'Content-Type: application/json' \
+  -d '{"action":"RESTART_GATEWAY"}' "http://$A:8090/api/v1/prescriptions"
+# {"rx_id":"rx-...","status":"queued"}; then, every 30 s until the status changes:
+S "http://$A:8090/api/v1/prescriptions/rx-..."
+rm -f "$N"
+```
+
+**Risk.** A restart sends `SIGTERM` to the gateway. Whether the image starts it again after a
+clean exit is [unverified](../hermes/commands.md#a-stopped-gateway-is-not-started). If the
+gateway stays down, `hermes gateway start` as above brings it up.
+
 ## Reverse proxy
 
 The proxy must pass the `Host` that STETHO allows, keep the path below the prefix, and never
@@ -205,6 +255,22 @@ call names an `exec` that does not exist, and Docker answers 404.
 | `docker compose exec stetho python -c "import socket; socket.getaddrinfo('docker-proxy', 2375)"` | Fails: STETHO cannot reach the proxy |
 | `docker compose exec nurse python -c "import urllib.request as u; u.urlopen('https://example.com', timeout=5)"` | Fails: NURSE has no way out |
 | The page of STETHO | The last actions are no longer unavailable; no button |
+
+## Acceptance of phase 4
+
+| Check | Expected |
+| --- | --- |
+| The gateway card, before | `ok`: running, intent `running` |
+| The log of NURSE | No warning that `manual_actions` is false, no error |
+| The page | The cards with a problem show their buttons; the last actions are listed |
+| A `RESTART_GATEWAY` request | 202 with `queued` |
+| Its result, within 5 minutes | `done`: NURSE [proved the restart](actions.md#proofs-of-effect), a new `pid` or `start_time` |
+| The gateway card, after | `ok` |
+| A second request less than 120 s later | Result `refused` with `too_soon` |
+| The last actions on the page | Both requests, asked by `shared` |
+
+A result `unverified`, `failed` or `timeout` fails the phase: check the gateway, start it by hand
+if it is down, and keep the result for analysis.
 
 ## Update and removal
 
