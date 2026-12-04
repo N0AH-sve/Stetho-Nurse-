@@ -127,9 +127,21 @@ api:
 page:
   tabs:
     label: "Parts of the page"
+    tools: "Actions"
     state: "State"
     weaknesses: "Known weaknesses"
     log: "Last actions"
+  tools:
+    subject: "Hermes, from the Actions tab"
+    outdated: "No action on outdated data: wait for the next reading."
+    unavailable: "Actions are unavailable: NURSE does not allow them now, or its summary cannot be read."
+    none: "NURSE offers no action that applies to the whole of Hermes."
+    never: "Never run."
+    last_unknown: "Unknown: the log of NURSE cannot be read."
+    column:
+      action: "Action"
+      last: "Last run"
+      run: "Run"
   weaknesses:
     column:
       status: "Status"

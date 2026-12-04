@@ -127,9 +127,21 @@ api:
 page:
   tabs:
     label: "Parties de la page"
+    tools: "Actions"
     state: "État"
     weaknesses: "Points faibles"
     log: "Dernières actions"
+  tools:
+    subject: "Hermes, depuis l'onglet Actions"
+    outdated: "Aucune action sur des données dépassées : attendez la prochaine lecture."
+    unavailable: "Actions indisponibles : NURSE ne les permet pas pour l'instant, ou son résumé est illisible."
+    none: "NURSE ne propose aucune action qui porte sur tout Hermes."
+    never: "Jamais lancée."
+    last_unknown: "Inconnue : le journal de NURSE est illisible."
+    column:
+      action: "Action"
+      last: "Dernière exécution"
+      run: "Lancer"
   weaknesses:
     column:
       status: "État"

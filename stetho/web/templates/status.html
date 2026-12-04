@@ -44,6 +44,7 @@
 
 <nav class="tabs" aria-label="{{ t('page.tabs.label') }}">
 <a href="#tab-state" data-tab="state">{{ t("page.tabs.state") }}</a>
+<a href="#tab-tools" data-tab="tools">{{ t("page.tabs.tools") }}</a>
 {% if page.weaknesses is not none %}<a href="#tab-weaknesses" data-tab="weaknesses">{{ t("page.tabs.weaknesses") }}</a>
 {% endif %}<a href="#tab-log" data-tab="log">{{ t("page.tabs.log") }}</a>
 </nav>
@@ -123,6 +124,33 @@
 </section>
 {% endif %}
 </div>
+
+<section id="tab-tools" class="tab" data-panel="tools">
+<h2>{{ t("page.tabs.tools") }}</h2>
+{% if page.tools.gateway %}<p><strong>{{ page.tools.gateway.title }}</strong> <span class="pill status-{{ page.tools.gateway.status }}">{{ t("status." ~ page.tools.gateway.status if page.tools.gateway.assessed else "page.not_assessed") }}</span> {{ page.tools.gateway.summary }}</p>
+{% endif %}
+{% if page.tools.notice %}<p class="advice">{{ page.tools.notice }}</p>{% endif %}
+{% if page.tools.tools %}
+<div class="table-scroll" data-scroll="tools" tabindex="0" role="region" aria-label="{{ t('page.tabs.tools') }}">
+<table id="tools">
+<thead><tr>
+{% for column in ("action", "last", "run") %}
+<th scope="col">{{ t("page.tools.column." ~ column) }}</th>
+{% endfor %}
+</tr></thead>
+<tbody>
+{% for tool in page.tools.tools %}
+<tr>
+<td>{{ tool.label }}</td>
+<td data-label="{{ t('page.tools.column.last') }}">{% if tool.last_moment %}<time datetime="{{ tool.last_moment.machine }}" title="{{ tool.last_moment.exact }}">{{ tool.last_moment.relative }}</time> {% endif %}{{ tool.last }}</td>
+<td data-label="{{ t('page.tools.column.run') }}">{{ actions(tool.key) }}</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+{% endif %}
+</section>
 
 {% if page.weaknesses is not none %}
 <section id="tab-weaknesses" class="tab" data-panel="weaknesses">
