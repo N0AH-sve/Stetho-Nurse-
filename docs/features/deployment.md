@@ -1,7 +1,8 @@
 # Deployment and acceptance
 
-> Status: phases 1, 2 and 3 accepted on 2026-12-03. Phase 4, the buttons, is written but **not
-> accepted**: a first restart was refused as `not_relevant`, see [phase 4](#phase-4-turn-the-buttons-on).
+> Status: phases 1, 2 and 3 accepted on 2026-12-03. Phase 4: the buttons are on, but **not
+> accepted**. Its proof restarts the gateway, which waits for a maintenance window: see
+> [phase 4](#phase-4-turn-the-buttons-on).
 
 ## Purpose
 
@@ -15,7 +16,7 @@ every command on the server; nothing here touches Hermes or its Compose project.
 | 1 | STETHO, read-only, without alerts | The page shows the real state of Hermes |
 | 2 | Discord alerts: the webhook is set in `stetho.yaml` | A test incident sends one alert |
 | 3 | NURSE with `manual_actions = false`: it publishes its catalogue summary, runs nothing | STETHO reads the summary and the log of actions; the proxy refuses what it must |
-| 4 | The buttons: `manual_actions = true` | A manual restart is proven |
+| 4 | The buttons: `manual_actions = true` | A manual restart is proven, during a maintenance window |
 
 Automatic actions stay off. They need STETHO's decision logic, which is not written yet.
 
@@ -179,9 +180,14 @@ NURSE then runs the actions of its catalogue when a person asks. Automatic actio
    docker compose logs --tail 50 nurse
    ```
 
-3. Run the [acceptance checks of phase 4](#acceptance-of-phase-4).
+3. Run the [acceptance checks of phase 4](#acceptance-of-phase-4) that restart nothing.
 
-**Asking from the server.** A running gateway has no button: the page offers one only for a
+**No restart outside a maintenance window.** On 2026-12-04 the user decided that the Hermes in
+use must not be restarted for a test. The buttons are turned on without proof; the restart is
+proven later, during a window that the user chooses. `RESTART_GATEWAY` and `RESTART_CONTAINER`
+stay in the catalogue, for a real failure of the gateway.
+
+**Asking from the server, during the window.** A running gateway has no button: the page offers one only for a
 problem. The restart is then asked through the API, from the server, with the password of
 STETHO kept out of the command line and of the shell history. `A` is the address on which the
 port is published; `Host: localhost` must stay in `server.allowed_hosts`:
@@ -258,11 +264,18 @@ call names an `exec` that does not exist, and Docker answers 404.
 
 ## Acceptance of phase 4
 
+Without restart:
+
 | Check | Expected |
 | --- | --- |
-| The gateway card, before | `ok`: running, intent `running` |
+| The gateway card | `ok`: running, intent `running` |
 | The log of NURSE | No warning that `manual_actions` is false, no error |
 | The page | The cards with a problem show their buttons; the last actions are listed |
+
+During a maintenance window:
+
+| Check | Expected |
+| --- | --- |
 | A `RESTART_GATEWAY` request | 202 with `queued` |
 | Its result, within 5 minutes | `done`: NURSE [proved the restart](actions.md#proofs-of-effect), a new `pid` or `start_time` |
 | The gateway card, after | `ok` |
