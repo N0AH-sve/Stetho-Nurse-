@@ -1,6 +1,6 @@
 """What the status page shows, prepared in Python: the template only presents it."""
 
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from math import ceil
@@ -86,6 +86,23 @@ class LogRow:
 
 
 @dataclass(frozen=True)
+class Tool:
+    """An action of the Actions tab, offered whatever the diagnosis."""
+
+    key: str  # of its buttons
+    label: str
+    last: str  # its last run in the log of NURSE, in words
+    last_moment: Moment | None
+
+
+@dataclass(frozen=True)
+class ToolsTab:
+    notice: str | None  # why no action is offered, or None
+    gateway: SensorResult | None  # the card of the gateway, shown for context
+    tools: tuple[Tool, ...]
+
+
+@dataclass(frozen=True)
 class Page:
     status: Status
     summary: str
@@ -100,6 +117,7 @@ class Page:
     folded: Mapping[str, tuple[Item, ...]]
     log: tuple[LogRow, ...] | None  # None: the log cannot be read, which is not an empty one
     weaknesses: weaknesses.Tab | None  # None: the module is off
+    tools: ToolsTab
 
 
 def _offers(
@@ -120,8 +138,7 @@ def _buttons(
     """Only the actions that the diagnosis offers and that NURSE says it can run."""
     if catalogue is None:
         return {}
-    allowed_at = catalogue.restart_allowed_at
-    wait = 0 if allowed_at is None else max(0, ceil((allowed_at - now).total_seconds()))
+    wait = _wait(catalogue, now)
     found: dict[str, tuple[Button, ...]] = {}
     for key, subject, codes, target in _offers(sensors):
         buttons = []
@@ -147,6 +164,80 @@ def _buttons(
         if buttons:
             found[key] = tuple(buttons)
     return found
+
+
+_TOOLS = "tools"  # prefix of the keys of the Actions tab
+
+
+def _wait(catalogue: Catalogue, now: datetime) -> int:
+    allowed_at = catalogue.restart_allowed_at
+    return 0 if allowed_at is None else max(0, ceil((allowed_at - now).total_seconds()))
+
+
+def _tool_buttons(
+    current: View, catalogue: Catalogue | None, translator: Translator, now: datetime
+) -> dict[str, tuple[Button, ...]]:
+    """Every action without target that NURSE can run, on data that is not outdated."""
+    if catalogue is None or current.stale or current.report is None:
+        return {}
+    language, wait = translator.language.value, _wait(catalogue, now)
+    found: dict[str, tuple[Button, ...]] = {}
+    for code, action in catalogue.actions.items():
+        if action.target is not None:
+            continue
+        key = f"{_TOOLS}/{code}"
+        found[key] = (
+            Button(
+                key=f"{key}:{code}",
+                action=code,
+                label=action.labels.get(language, action.labels["en"]),
+                subject=translator.text("page.tools.subject"),
+                restart=action.restart,
+                wait=wait if action.restart else 0,
+                target=None,
+                rerun=code == _RERUN,
+            ),
+        )
+    return found
+
+
+def _last_run(
+    code: str, nurse: FromNurse, translator: Translator, now: datetime, zone: ZoneInfo
+) -> tuple[str, Moment | None]:
+    if nurse.log is None:
+        return translator.text("page.tools.last_unknown"), None
+    for entry in nurse.log:  # the most recent first
+        asked, result = entry["prescription"], entry["result"]
+        # A refused request never ran: only an action that started counts.
+        if asked is not None and asked["action"] == code and result["started_at"] is not None:
+            moment = _logged_at(result["finished_at"], now, translator, zone)
+            return _result_words(result, translator), moment
+    return translator.text("page.tools.not_logged"), None
+
+
+def _tools(
+    current: View,
+    buttons: Mapping[str, tuple[Button, ...]],
+    nurse: FromNurse,
+    translator: Translator,
+    last_run: Callable[[str], tuple[str, Moment | None]],
+) -> ToolsTab:
+    gateway = next((sensor for sensor in current.sensors if sensor.id == "gateway"), None)
+    if current.report is None:
+        notice: str | None = translator.text("page.tools.no_reading")
+    elif current.stale:
+        notice = translator.text("page.tools.outdated")
+    elif nurse.catalogue is None:
+        notice = translator.text("page.tools.unavailable")
+    elif not buttons:
+        notice = translator.text("page.tools.none")
+    else:
+        notice = None
+    tools = []
+    for key, (button,) in buttons.items():
+        last, moment = last_run(button.action)
+        tools.append(Tool(key, button.label, last, moment))
+    return ToolsTab(notice, gateway, tuple(tools))
 
 
 def _moment(value: datetime, now: datetime, translator: Translator, zone: ZoneInfo) -> Moment:
@@ -275,6 +366,8 @@ def build_page(
     nurse: FromNurse = _NOTHING_FROM_NURSE,
 ) -> Page:
     checked = current.checked_at
+    tool_buttons = _tool_buttons(current, nurse.catalogue, translator, now)
+    buttons = _buttons(current.sensors, nurse.catalogue, translator.language.value, now)
     return Page(
         status=current.status,
         summary=current.summary,
@@ -282,9 +375,16 @@ def build_page(
         problems=_problems(current.sensors),
         sensors=current.sensors,
         anomalies=tuple(_anomaly(entry, now, translator, zone) for entry in current.anomalies),
-        buttons=_buttons(current.sensors, nurse.catalogue, translator.language.value, now),
+        buttons={**buttons, **tool_buttons},
         pinned={sensor.id: tuple(_failing(sensor)) for sensor in current.sensors},
         folded={sensor.id: _calm(sensor) for sensor in current.sensors},
         log=_log(nurse, translator, now, zone),
         weaknesses=weaknesses.tab(weaknesses.find(current.sensors), translator),
+        tools=_tools(
+            current,
+            tool_buttons,
+            nurse,
+            translator,
+            lambda code: _last_run(code, nurse, translator, now, zone),
+        ),
     )

@@ -2,7 +2,7 @@
 
 > Status: implemented for the `gateway`, `platforms`, `scheduler`, `cron_jobs`, `kanban` and
 > `weaknesses` modules, with the [buttons of their actions](#actions), the
-> [log of the actions](#log-of-the-actions) and the [tabs](#tabs). The Sessions tab comes with its
+> [Actions tab](#actions-tab), the [log of the actions](#log-of-the-actions) and the [tabs](#tabs). The Sessions tab comes with its
 > step. The script was **never tried behind a real proxy.**
 
 ## Purpose
@@ -16,7 +16,7 @@ The page is at the root address of STETHO.
 | Part | Content |
 | --- | --- |
 | Banner | Sentence of the overall state, the status in words, and when the last reading was made |
-| Tabs | "State" (problems, cards, anomalies), "Known weaknesses" when the module is on, "Last actions" |
+| Tabs | "State" (problems, cards, anomalies), "Actions", "Known weaknesses" when the module is on, "Last actions" |
 | Problems | One line per problem, from the most to the least severe: status, source, problem, what to do and its buttons. Shown only when there is a problem |
 | Cards | One per sensor: status, title, group, sentence, what to do, one block per item with a problem, then details that fold, with one block per other item |
 | Anomalies | "Anomalies (n)", folded: module, source, code, sentence, received and expected values, first and last time seen, count. Shown only when there is one |
@@ -42,8 +42,8 @@ The page is at the root address of STETHO.
 
 ## Tabs
 
-- **Links.** Each tab is a link to its part of the page (`#tab-state`, `#tab-weaknesses`,
-  `#tab-log`). The script shows the chosen one and hides the others; the address keeps the
+- **Links.** Each tab is a link to its part of the page (`#tab-state`, `#tab-tools`,
+  `#tab-weaknesses`, `#tab-log`). The script shows the chosen one and hides the others; the address keeps the
   choice, and a refresh keeps it too. The tab shown has `aria-current`, and is written in bold,
   not only with a colour.
 - **Without the script**, every part stays shown one after the other, and the tabs are links
@@ -51,9 +51,37 @@ The page is at the root address of STETHO.
 - Decided on 2026-12-03, with the [known weaknesses](weaknesses.md#the-tab): real tabs rather
   than parts one after the other.
 
+## Actions tab
+
+The actions that apply to the whole of Hermes, offered whatever the diagnosis, so that a person
+can restart the gateway or the container of Hermes when the cards see nothing wrong. Decided on
+2026-12-04.
+
+- **Which actions.** Every action of the [summary of NURSE](actions.md#catalogue-summary) that
+  needs no target, in its order: today `RESTART_GATEWAY` and `RESTART_CONTAINER`. One added
+  later to the catalogue without target shows up by itself.
+- **Context.** Above the table, the gateway card: its pill and its sentence. Absent when the
+  module is off.
+- **Table.** One line per action: its label, its last run in the log of NURSE (how long ago and
+  the result in words, "Not in the log of NURSE", or "Unknown" when the log cannot be read) and
+  its button. Only a request that started counts: a refused one never ran. **Limits:** the log
+  keeps the last 80 actions, so an older run is no longer found, and an action that is running
+  is listed only once it ends.
+- **Buttons.** The same as on the cards: confirmation, warning for a restart, countdown, line of
+  the request. The subject named in the dialog is Hermes, from this tab.
+- **No button** without a [sound and recent summary](api.md#when-nurse-cannot-run-actions), on
+  outdated data, or before the first reading: a sentence says why instead. After a failed
+  refresh the buttons are hidden, and the banner says why.
+- **NURSE decides, not the diagnosis.** The buttons stay offered while the gateway records the
+  intent `stopped`, unlike on the cards; see [gateway](gateway.md#rules). NURSE refuses a
+  restart as `not_relevant` in that case, and as `too_soon` within 120 s of the last one,
+  through the `gateway_restarted` check of the catalogue. Decided on 2026-12-04: an action
+  without target added to the catalogue with another check would not be refused for a
+  deliberate stop.
+
 ## Actions
 
-- **Which buttons.** An action that the diagnosis offers and that the
+- **Which buttons.** On the cards, an action that the diagnosis offers and that the
   [summary of NURSE](actions.md#catalogue-summary) lists, with its label in the language of the
   installation, or in English. No button without a summary that is [sound and
   recent](api.md#when-nurse-cannot-run-actions), nor on a stale report. An action that needs a

@@ -114,10 +114,11 @@ Without a usable state file:
 
 Two protections are in the code, so that no change of the rules can lift them:
 
-- **Intent.** No action is offered, in any state, when `desired_state` is `stopped` or holds a
+- **Intent.** No action is offered on the card or in the table of problems, in any state, when `desired_state` is `stopped` or holds a
   value STETHO does not know. When it is absent, actions stay offered. With `stopped`, an advice
   becomes "start again only if the stop is no longer wanted", except the one of rule 13, which
-  starts nothing.
+  starts nothing. The [Actions tab](status-page.md#actions-tab) of the page still offers the
+  restarts: there NURSE refuses them, through the `gateway_restarted` check of the catalogue.
 - **Unknown value.** With an `unexpected_value` anomaly, the status is at least `warn`.
 
 `RESTART_GATEWAY` may do nothing on a stopped gateway: to be settled with NURSE.

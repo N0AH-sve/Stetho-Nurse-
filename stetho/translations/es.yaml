@@ -127,9 +127,22 @@ api:
 page:
   tabs:
     label: "Partes de la página"
+    tools: "Acciones"
     state: "Estado"
     weaknesses: "Puntos débiles"
     log: "Últimas acciones"
+  tools:
+    subject: "Hermes, desde la pestaña Acciones"
+    outdated: "Ninguna acción sobre datos desfasados: espere a la próxima lectura."
+    no_reading: "Ninguna acción antes de la primera lectura de Hermes."
+    unavailable: "Acciones no disponibles: NURSE no las permite por ahora, o su resumen no se puede leer."
+    none: "NURSE no ofrece ninguna acción que se aplique a todo Hermes."
+    not_logged: "No figura en el registro de NURSE."
+    last_unknown: "Desconocida: el registro de NURSE no se puede leer."
+    column:
+      action: "Acción"
+      last: "Última ejecución"
+      run: "Ejecutar"
   weaknesses:
     column:
       status: "Estado"
